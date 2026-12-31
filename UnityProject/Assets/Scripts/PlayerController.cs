@@ -17,6 +17,7 @@ public class PlayerController : MonoBehaviour
     bool animFrame;
     float lastGroundContactTime = -1f;
 
+    public int PlayerIndex { get; set; }
     public bool Dead { get; private set; }
     public bool Frozen { get; private set; }
 
@@ -46,17 +47,22 @@ public class PlayerController : MonoBehaviour
         }
         TouchControls.Refresh();
 
-        if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.W) ||
-            Input.GetKeyDown(KeyCode.UpArrow) ||
-            (Input.GetMouseButtonDown(0) && !TouchControls.PointerOnButton) ||
-            TouchControls.JumpPressed)
+        // 键位来自主菜单的「自定义键位」；WebGL 触屏按钮只控制 P1
+        KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
+        KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
+        KeyCode kJump = KeyBindings.Get(PlayerIndex * 3 + 2);
+        bool touchHere = PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single;
+        bool jumpDown = Input.GetKeyDown(kJump) || (touchHere && TouchControls.JumpPressed);
+        if (PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single &&
+            Input.GetMouseButtonDown(0) && !TouchControls.PointerOnButton)
+            jumpDown = true;
+        if (jumpDown)
         {
             jumpRequested = true;
         }
 
-        bool moving = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.D) ||
-                      Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow) ||
-                      Mathf.Abs(TouchControls.Horizontal) > 0.01f;
+        bool moving = Input.GetKey(kLeft) || Input.GetKey(kRight) ||
+                      (touchHere && Mathf.Abs(TouchControls.Horizontal) > 0.01f);
         if (!isGrounded)
         {
             sr.sprite = PixelArt.player_jump;
@@ -78,7 +84,7 @@ public class PlayerController : MonoBehaviour
         }
 
         if (transform.position.y < GameManager.Instance.KillY)
-            GameManager.Instance.OnPlayerDeath();
+            GameManager.Instance.OnPlayerDeath(PlayerIndex);
     }
 
     void FixedUpdate()
@@ -91,9 +97,11 @@ public class PlayerController : MonoBehaviour
         }
 
         TouchControls.Refresh();
-        float h = TouchControls.Horizontal;
-        if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) h -= 1f;
-        if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) h += 1f;
+        float h = (PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single) ? TouchControls.Horizontal : 0f;
+        KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
+        KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
+        if (Input.GetKey(kLeft)) h -= 1f;
+        if (Input.GetKey(kRight)) h += 1f;
         h = Mathf.Clamp(h, -1f, 1f);
         if (h < 0f) sr.flipX = true;
         else if (h > 0f) sr.flipX = false;
@@ -163,20 +171,38 @@ public class PlayerController : MonoBehaviour
         rb.velocity = new Vector2(0f, rb.velocity.y);
     }
 
+    // 2P：倒下 1 秒后回到起点复活
+    public void RespawnAt(Vector3 pos)
+    {
+        Dead = false;
+        Frozen = false;
+        jumpRequested = false;
+        isGrounded = true;
+        airJumps = maxAirJumps;
+        animTimer = 0f;
+        animFrame = false;
+        lastGroundContactTime = Time.time;
+        transform.position = pos;
+        rb.velocity = Vector2.zero;
+        rb.simulated = true;
+        sr.flipX = false;
+        sr.sprite = PixelArt.player_idle;
+    }
+
     void OnTriggerEnter2D(Collider2D other)
     {
         if (Dead) return;
         if (other.GetComponent<Hazard>() != null)
         {
-            GameManager.Instance.OnPlayerDeath();
+            GameManager.Instance.OnPlayerDeath(PlayerIndex);
         }
         else if (other.GetComponent<Collectible>() != null)
         {
-            GameManager.Instance.OnCoinCollected(other.gameObject);
+            GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
         }
         else if (other.GetComponent<GoalTrigger>() != null)
         {
-            GameManager.Instance.OnReachGoal();
+            GameManager.Instance.OnReachGoal(PlayerIndex);
         }
     }
 }

@@ -6,7 +6,7 @@
 输出：Assets/Resources/Art/ui_*.bytes + ui-font-preview.png
 阈值化 + 最近邻缩放，边缘保持硬像素；运行时由 PixelUI.cs 读取 GUI.DrawTexture。
 """
-import os, io, math, importlib.util
+import os, io, math, importlib.util, string
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,22 @@ OUTLINE = (34, 32, 52)
 WHITE = (255, 255, 255)
 
 FONT = ImageFont.truetype(FONT_PATH, 12)
+
+# 键位贴图名 = "ui_key_" + KeyCode.ToString()，需与 KeyBindings.cs 的 AllowedKeys 完全对应
+KEY_LABELS = {}
+for ch in string.ascii_uppercase:
+    KEY_LABELS[ch] = ch
+for d in '0123456789':
+    KEY_LABELS['Alpha' + d] = d
+KEY_LABELS.update({
+    'UpArrow': '上', 'DownArrow': '下', 'LeftArrow': '左', 'RightArrow': '右',
+    'Space': '空格', 'Return': '回车', 'KeypadEnter': '回车', 'Tab': 'Tab',
+    'LeftShift': '左Shift', 'RightShift': '右Shift',
+    'LeftControl': '左Ctrl', 'RightControl': '右Ctrl',
+    'LeftAlt': '左Alt', 'RightAlt': '右Alt', 'Backspace': '退格',
+    'Minus': '-', 'Equals': '=', 'LeftBracket': '[', 'RightBracket': ']',
+    'Semicolon': ';', 'Quote': "'", 'Comma': ',', 'Period': '.', 'Slash': '/', 'BackQuote': '`',
+})
 
 
 def render_text(text, fill, outline=OUTLINE, stroke=1, pad=4):
@@ -88,7 +104,7 @@ def main():
         name = 'ui_hud_level_%d' % i
         generated[name] = render_text('第 %d / %d 关' % (i + 1, len(totals)), WHITE)
         save_bytes(name, generated[name])
-    generated['ui_hud_controls'] = render_text('操作：A/D 左右移动，W/空格 跳跃（可二段跳）', WHITE)
+    generated['ui_hud_controls'] = render_text('操作：A/D 左右移动，空格 跳跃（可二段跳）', WHITE)
     save_bytes('ui_hud_controls', generated['ui_hud_controls'])
     generated['ui_hud_controls_touch'] = render_text('操作：左下 左/右 移动 · 右下 跳 跳跃（可二段跳）', WHITE)
     save_bytes('ui_hud_controls_touch', generated['ui_hud_controls_touch'])
@@ -99,17 +115,72 @@ def main():
             img = render_text('金币 %d / %d' % (n, total), WHITE)
             generated[name] = img
             save_bytes(name, img)
+            for p in (1, 2):
+                pn = 'ui_hud_p%d_coins_%d_%d' % (p, li, n)
+                pimg = render_text('P%d 金币 %d / %d' % (p, n, total), WHITE)
+                generated[pn] = pimg
+                save_bytes(pn, pimg)
+
+    # ---- 动态操作提示用标签 ----
+    for nm, txt in (('ui_hud_move', '移动'), ('ui_hud_jump', '跳跃（可二段跳）')):
+        generated[nm] = render_text(txt, WHITE)
+        save_bytes(nm, generated[nm])
 
     # ---- 大号提示 ----
     big = {
         'ui_overlay_clear': ('过关！', (124, 255, 138)),
         'ui_overlay_complete': ('恭喜！通关全部关卡！', (255, 225, 74)),
         'ui_overlay_fail': ('失败！重新开始...', (255, 107, 107)),
+        'ui_overlay_p1_win': ('P1 获胜！', (124, 255, 138)),
+        'ui_overlay_p2_win': ('P2 获胜！', (255, 180, 90)),
+        'ui_overlay_champion_p1': ('P1 总冠军！', (255, 225, 74)),
+        'ui_overlay_champion_p2': ('P2 总冠军！', (255, 180, 90)),
+        'ui_overlay_draw': ('平局！', (255, 225, 74)),
+        'ui_overlay_return_tip': ('按 Enter / 空格 返回主菜单', WHITE),
     }
     for name, (text, fill) in big.items():
         img = render_text(text, fill, stroke=1)
         generated[name] = img
         save_bytes(name, img)
+
+    # ---- 主菜单 / 自定义键位界面 ----
+    generated['ui_menu_title'] = render_text('像素闯关跑酷', (124, 255, 138), stroke=2)
+    save_bytes('ui_menu_title', generated['ui_menu_title'])
+    generated['ui_menu_sub'] = render_text('PIXEL RUNNER · 6 LEVELS · 2P', (255, 225, 74))
+    save_bytes('ui_menu_sub', generated['ui_menu_sub'])
+    generated['ui_menu_tip'] = render_text('上下键选择 · Enter/空格 确认 · 也可点击', WHITE)
+    save_bytes('ui_menu_tip', generated['ui_menu_tip'])
+
+    menu_opts = [('ui_menu_1p', '1P 单人闯关'), ('ui_menu_2p', '2P 双人对战'), ('ui_menu_keys', '自定义键位')]
+    for base, text in menu_opts:
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            img = render_text(text, col)
+            generated[base + suffix] = img
+            save_bytes(base + suffix, img)
+
+    generated['ui_keymenu_title'] = render_text('自定义键位', (124, 255, 138), stroke=2)
+    save_bytes('ui_keymenu_title', generated['ui_keymenu_title'])
+    generated['ui_keymenu_tip'] = render_text('上下键选择 · Enter/空格 改键 · R 恢复默认 · Esc 返回', WHITE)
+    save_bytes('ui_keymenu_tip', generated['ui_keymenu_tip'])
+    generated['ui_keymenu_capture'] = render_text('请按下新按键…（Esc 取消）', (255, 225, 74))
+    save_bytes('ui_keymenu_capture', generated['ui_keymenu_capture'])
+
+    row_texts = ['P1 左移', 'P1 右移', 'P1 跳跃', 'P2 左移', 'P2 右移', 'P2 跳跃']
+    for i, text in enumerate(row_texts):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = 'ui_keyrow_%d%s' % (i, suffix)
+            img = render_text(text, col)
+            generated[nm] = img
+            save_bytes(nm, img)
+    for nm, text in (('ui_btn_reset', '恢复默认'), ('ui_btn_back', '返回主菜单')):
+        generated[nm] = render_text(text, WHITE)
+        save_bytes(nm, generated[nm])
+
+    for code, label in KEY_LABELS.items():
+        nm = 'ui_key_' + code
+        img = render_text(label, WHITE)
+        generated[nm] = img
+        save_bytes(nm, img)
 
     # ---- 触屏虚拟按键（WebGL 手机版显示） ----
     for name, label in (('ui_touch_left', '左'), ('ui_touch_right', '右'), ('ui_touch_jump', '跳')):

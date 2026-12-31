@@ -27,10 +27,16 @@ public class Turret : MonoBehaviour
         }
 
         var gm = GameManager.Instance;
-        if (gm == null || gm.Player == null || gm.Player.Dead) return;
-        Vector3 pp = gm.Player.transform.position;
-        float dx = pp.x - transform.position.x;
-        if (Mathf.Abs(dx) > fireRange || dx * direction < 0f) return;
+        if (gm == null || gm.Players == null) return;
+        bool inRange = false;
+        for (int i = 0; i < gm.Players.Length; i++)
+        {
+            PlayerController p = gm.Players[i];
+            if (p == null || p.Dead) continue;
+            float ddx = p.transform.position.x - transform.position.x;
+            if (Mathf.Abs(ddx) <= fireRange && ddx * direction >= 0f) { inRange = true; break; }
+        }
+        if (!inRange) return;
 
         fireTimer -= Time.deltaTime;
         if (fireTimer <= 0f)
@@ -78,9 +84,10 @@ public class Projectile : MonoBehaviour
 
     void OnTriggerEnter2D(Collider2D other)
     {
-        if (other.GetComponent<PlayerController>() != null)
+        PlayerController pc = other.GetComponent<PlayerController>();
+        if (pc != null)
         {
-            GameManager.Instance.OnPlayerDeath();
+            GameManager.Instance.OnPlayerDeath(pc.PlayerIndex);
             Destroy(gameObject);
             return;
         }
