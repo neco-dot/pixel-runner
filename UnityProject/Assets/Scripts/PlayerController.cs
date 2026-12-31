@@ -44,15 +44,19 @@ public class PlayerController : MonoBehaviour
             sr.sprite = PixelArt.player_idle;
             return;
         }
+        TouchControls.Refresh();
 
         if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.W) ||
-            Input.GetKeyDown(KeyCode.UpArrow) || Input.GetMouseButtonDown(0))
+            Input.GetKeyDown(KeyCode.UpArrow) ||
+            (Input.GetMouseButtonDown(0) && !TouchControls.PointerOnButton) ||
+            TouchControls.JumpPressed)
         {
             jumpRequested = true;
         }
 
         bool moving = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.D) ||
-                      Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow);
+                      Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow) ||
+                      Mathf.Abs(TouchControls.Horizontal) > 0.01f;
         if (!isGrounded)
         {
             sr.sprite = PixelArt.player_jump;
@@ -86,9 +90,11 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        float h = 0f;
+        TouchControls.Refresh();
+        float h = TouchControls.Horizontal;
         if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) h -= 1f;
         if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) h += 1f;
+        h = Mathf.Clamp(h, -1f, 1f);
         if (h < 0f) sr.flipX = true;
         else if (h > 0f) sr.flipX = false;
 

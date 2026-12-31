@@ -192,12 +192,14 @@ public class GameManager : MonoBehaviour
         const float hudScale = 2f;
         DrawHud("ui_hud_level_" + LevelIndex, 16f, 14f, hudScale);
         DrawHud("ui_hud_coins_" + LevelIndex + "_" + Mathf.Min(Coins, TotalCoins), 16f, 48f, hudScale);
-        DrawHud("ui_hud_controls", 16f, 82f, hudScale);
+        DrawHud(TouchControls.Enabled ? "ui_hud_controls_touch" : "ui_hud_controls", 16f, 82f, hudScale);
 
         if (state == State.Dead)
             DrawOverlay("ui_overlay_fail");
         else if (state == State.Won)
             DrawOverlay(gameComplete ? "ui_overlay_complete" : "ui_overlay_clear");
+
+        TouchControls.DrawOnGUI();
     }
 
     void DrawHud(string name, float x, float y, float scale)

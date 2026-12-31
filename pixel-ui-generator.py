@@ -40,6 +40,23 @@ def render_text(text, fill, outline=OUTLINE, stroke=1, pad=4):
     return img.crop(bb) if bb else img
 
 
+def make_touch_button(label, size=64):
+    """64x64 像素风半透明虚拟按键（WebGL 触屏用）。"""
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # 像素切角方块：外圈亮色描边 + 深色内底
+    layers = [(0, (246, 232, 198, 255)), (3, (111, 62, 67, 255)), (6, (30, 38, 58, 220))]
+    for inset, color in layers:
+        cut = 7
+        x0, y0, x1, y1 = inset, inset, size - 1 - inset, size - 1 - inset
+        d.polygon([(x0 + cut, y0), (x1 - cut, y0), (x1, y0 + cut), (x1, y1 - cut),
+                   (x1 - cut, y1), (x0 + cut, y1), (x0, y1 - cut), (x0, y0 + cut)], fill=color)
+    txt = render_text(label, (255, 255, 255), stroke=0)
+    txt = txt.resize((txt.width * 2, txt.height * 2), Image.NEAREST)
+    img.alpha_composite(txt, ((size - txt.width) // 2, (size - txt.height) // 2))
+    return img
+
+
 def save_bytes(name, img):
     buf = io.BytesIO()
     img.save(buf, 'PNG')
@@ -73,6 +90,8 @@ def main():
         save_bytes(name, generated[name])
     generated['ui_hud_controls'] = render_text('操作：A/D 左右移动，W/空格 跳跃（可二段跳）', WHITE)
     save_bytes('ui_hud_controls', generated['ui_hud_controls'])
+    generated['ui_hud_controls_touch'] = render_text('操作：左下 左/右 移动 · 右下 跳 跳跃（可二段跳）', WHITE)
+    save_bytes('ui_hud_controls_touch', generated['ui_hud_controls_touch'])
 
     for li, total in enumerate(totals):
         for n in range(total + 1):
@@ -92,8 +111,14 @@ def main():
         generated[name] = img
         save_bytes(name, img)
 
+    # ---- 触屏虚拟按键（WebGL 手机版显示） ----
+    for name, label in (('ui_touch_left', '左'), ('ui_touch_right', '右'), ('ui_touch_jump', '跳')):
+        img = make_touch_button(label)
+        generated[name] = img
+        save_bytes(name, img)
+
     # ---- 预览图 ----
-    W, H = 760, 460
+    W, H = 760, 540
     prev = Image.new('RGBA', (W, H), (223, 246, 245, 255))
 
     def put(img, x, y, scale):
@@ -110,6 +135,10 @@ def main():
         st = 4 if img.width * 4 <= W - 24 else 3
         put(img, (W - img.width * st) // 2, y, st)
         y += img.height * st + 10
+    bx = 40
+    for nm in ('ui_touch_left', 'ui_touch_right', 'ui_touch_jump'):
+        put(generated[nm], bx, y + 6, 2)
+        bx += 150
 
     prev.save(os.path.join(ROOT, 'ui-font-preview.png'))
     print('generated %d UI textures + ui-font-preview.png' % len(generated))

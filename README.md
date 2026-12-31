@@ -6,7 +6,8 @@
 > 美术素材来自用户提供的 **Kenney CC0 像素素材包**（New Platformer Pack 1.1 / Pixel Platformer 1.2），可免费商用、无需署名。
 
 > **GitHub 仓库**：<https://github.com/neco-dot/pixel-runner>  
-> **Windows 可执行版下载（Releases）**：<https://github.com/neco-dot/pixel-runner/releases>
+> **触屏网页版（GitHub Pages，手机/电脑直接玩）**：<https://neco-dot.github.io/pixel-runner/>  
+> **Windows / macOS 可执行版下载**：<https://github.com/neco-dot/pixel-runner/releases/latest>
 
 ---
 
@@ -30,6 +31,13 @@
 ### 最快方式：直接玩现成版本
 双击 `pixel-runner\Build\PixelRunner.exe`（已构建好的 Windows 版，无需打开 Unity）。
 
+### 触屏网页版（手机 / 电脑浏览器，无需安装）
+打开 <https://neco-dot.github.io/pixel-runner/> 。手机建议横屏：左下角是「左 / 右」移动键，右下角是「跳」键；桌面浏览器也可以直接用键盘或鼠标点按钮。
+
+### macOS 版
+从 [Releases](https://github.com/neco-dot/pixel-runner/releases/latest) 下载 `PixelRunner-macOS-Universal.zip`（Intel + Apple Silicon 通用），解压得到 `PixelRunner.app`。
+该构建未做 Apple 公证：首次打开若被 Gatekeeper 拦截，请**右键 `PixelRunner.app` → 打开**；或在终端执行 `xattr -dr com.apple.quarantine PixelRunner.app` 后再打开。
+
 ### 在 Unity 里运行 / 继续编辑
 1. 打开 **Unity Hub**（`D:\UnityHub\Unity Hub.exe`）并登录 Unity 账号。
 2. 在 Unity Hub 中添加并打开 `pixel-runner\UnityProject`。
@@ -44,6 +52,7 @@
 
 - **左右移动**：`A` / `D`（或 `←` / `→`）。
 - **跳跃**：`W` / `空格` / `↑` / 鼠标左键，支持**二段跳**（空中可再跳一次）。
+- **触屏（WebGL 版）**：左下角「左 / 右」按钮移动，右下角「跳」按钮跳跃（支持多指同时操作）。
 - **尖刺**：碰到即失败，本关重新开始。
 - **沟壑**：掉下去即失败。
 - **地图边界**：每关左右两端有实体边墙，走不出地图；想返回掉头走即可。
@@ -64,12 +73,15 @@ pixel-runner/
 ├── UnityProject/                     # 用 Unity Hub 打开这个文件夹
 │   ├── Assets/
 │   │   ├── Scenes/Main.unity         # 唯一场景（启动时由代码构建一切）
+│   │   ├── Editor/
+│   │   │   └── BuildTargets.cs        # 菜单 / 命令行构建 Windows、macOS、WebGL
 │   │   ├── Scripts/
 │   │   │   ├── GameManager.cs        # 启动引导、关卡切换、主题/背景、UI、胜负判定
 │   │   │   ├── PlayerController.cs   # A/D 移动 + 跳跃 + 待机/走路/跳跃动画
 │   │   │   ├── LevelBuilder.cs       # 从 ASCII 地图构建地面/平台/障碍/门/装饰
 │   │   │   ├── Obstacles.cs          # 炮台、子弹、巡逻小怪、熔岩动画
 │   │   │   ├── BackgroundGenerator.cs # 运行时用 16 张天空瓦片随机拼 140×12 格背景
+│   │   │   ├── TouchControls.cs       # WebGL 触屏虚拟按键（左下 左/右，右下 跳）
 │   │   │   ├── LevelData.cs          # 6 个关卡的地图数据（自动生成）
 │   │   │   ├── PixelArt.cs           # 从 Resources/Art 加载 PNG 生成精灵
 │   │   │   ├── PixelUI.cs            # 像素风 UI 文字贴图加载
@@ -79,6 +91,7 @@ pixel-runner/
 │   ├── Packages/manifest.json
 │   └── ProjectSettings/ProjectVersion.txt
 ├── asset-pack/                       # Kenney 素材说明 + CC0 许可、Fusion Pixel 字体与 OFL 许可、素材来源清单
+├── docs/                              # GitHub Pages 发布目录（自响应 WebGL 页面 + Build/webgl.*）
 ├── Build/                             # 验证通过的 Windows 独立版（PixelRunner.exe）
 ├── apply-asset-pack.py               # 把提供的素材包应用到项目（可重复运行）
 ├── pixel-ui-generator.py             # 用 Fusion Pixel 12px 字体烘焙 HUD/过关/失败像素字贴图
@@ -120,6 +133,7 @@ pixel-runner/
   - 换主角配色：把 `SPRITES` 里 `player_idle / player_walk_a / player_walk_b / player_jump` 的 `绿色` 改成 `米色 / 粉色 / 紫色 / 黄色` 后重新运行即可；`character-options.png` 是全部候选预览。
 - **改 UI 文案**：编辑 `pixel-ui-generator.py` 里的文字，重新运行（会重写 `Resources\Art\ui_*.bytes`）。
 - **改手感**：`PlayerController.cs` 顶部 `moveSpeed`（移动速度）、`jumpForce`（跳跃力）、`gravityScale`（重力，在 Awake 中为 3.0）。
+- **重新构建**：Unity 菜单「Pixel Runner」里有 `Build Windows x64` / `Build macOS Universal` / `Build WebGL (touch controls)`；也可命令行调用 `-executeMethod BuildTargets.BuildMac` 等。
 
 ---
 
@@ -128,4 +142,5 @@ pixel-runner/
 - **打开项目报缺包 / 卡在导入**：首次需要联网解析 `Packages`，等待即可。
 - **中文显示为方块**：现在 UI 全部是烘焙好的像素字贴图，不依赖系统字体；若文字缺失，重新运行 `pixel-ui-generator.py` 即可恢复。
 - **运行时报找不到素材**：确认 `Assets\Resources\Art\*.bytes` 存在，重新运行 `apply-asset-pack.py` 即可恢复。
-- **想打 Android/WebGL 包**：在 Unity Hub 中为该版本额外勾选对应 Build Support 模块即可。
+- **macOS 提示“无法打开 / 来自身份不明的开发者”**：这是未公证构建的正常提示。右键 `PixelRunner.app` → 打开；仍不行再执行 `xattr -dr com.apple.quarantine PixelRunner.app`。
+- **macOS 版交叉构建说明**：本 Mac 版是在 Windows 上通过 Unity Mac Build Support 构建；已在 zip 中补上主程序与 dylib 的 Unix 可执行权限（755），但本机没有 macOS 实机，未做真机启动测试。
