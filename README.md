@@ -5,6 +5,9 @@
 
 > 美术素材来自用户提供的 **Kenney CC0 像素素材包**（New Platformer Pack 1.1 / Pixel Platformer 1.2），可免费商用、无需署名。
 
+> **GitHub 仓库**：<https://github.com/neco-dot/pixel-runner>  
+> **Windows 可执行版下载（Releases）**：<https://github.com/neco-dot/pixel-runner/releases>
+
 ---
 
 ## 一、已完成的准备工作
