@@ -1,0 +1,41 @@
+# Unity generated caches (重新打开工程会自动生成)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+
+# IDE / build intermediates
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.VC.opendb
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+_verify/
+
+# 本地可执行构建（发布到 GitHub Release，不提交进 Git 仓库）
+/Build/
+
+# 系统文件
+.DS_Store
+Thumbs.db
