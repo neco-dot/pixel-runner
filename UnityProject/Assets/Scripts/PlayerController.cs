@@ -332,12 +332,16 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<Hazard>() != null)
         {
-            // 从上方踩到尖刺 / 小怪等碰撞箱 → 弹起；侧面或下方碰到仍失败
+            // 从上方踩到尖刺 → 弹起；从上方踩到小怪 → 直接消灭但不弹起；侧面或下方碰到仍失败
             if (falling && fromAbove)
             {
-                BounceFrom(12f);
                 PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                if (enemy != null) Destroy(other.gameObject);
+                if (enemy != null)
+                {
+                    Destroy(other.gameObject);
+                    return;
+                }
+                BounceFrom(12f);
                 return;
             }
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
