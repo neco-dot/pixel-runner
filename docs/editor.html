@@ -1034,19 +1034,93 @@
     setStatus('✓ 已导出 pixel-runner-map.txt（' + cols + ' × ' + ROWS + '）。也可以直接复制文本粘贴进游戏。', 'ok');
   }
 
-  function copyText(text, okMsg) {
-    const done = () => setStatus('✓ ' + okMsg, 'ok');
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-    } else fallbackCopy(text, done);
+  function legacyCopyText(text) {
+    // 必须同步执行，才能保留用户点击手势（Safari / iOS 对异步复制很严格）。
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.width = '1px';
+    ta.style.height = '1px';
+    ta.style.padding = '0';
+    ta.style.border = 'none';
+    ta.style.outline = 'none';
+    ta.style.boxShadow = 'none';
+    ta.style.background = 'transparent';
+    ta.style.opacity = '0.01';
+    ta.style.fontSize = '16px';
+    const prevFocus = document.activeElement;
+    document.body.appendChild(ta);
+    let ok = false;
+    try {
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
+    ta.remove();
+    try { if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true }); } catch (e) {}
+    return ok;
   }
 
-  function fallbackCopy(text, done) {
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.focus(); ta.select();
-    try { document.execCommand('copy'); done(); } catch (e) { setStatus('⚠ 复制失败，请手动选择文本。', 'err'); }
-    ta.remove();
+  function showCopyFallback(text) {
+    let box = document.getElementById('copyFallback');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'copyFallback';
+      box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(9,13,22,.86);display:flex;align-items:center;justify-content:center;padding:16px;';
+      const panel = document.createElement('div');
+      panel.style.cssText = 'background:#141d30;border:3px solid #3a2b35;border-radius:4px;padding:12px;width:min(680px,100%);box-shadow:0 8px 28px rgba(0,0,0,.5);';
+      const title = document.createElement('div');
+      title.textContent = '一键复制失败：请手动复制下面的内容（已自动全选）';
+      title.style.cssText = 'color:#ffdf7a;font-weight:800;margin-bottom:8px;';
+      const ta = document.createElement('textarea');
+      ta.id = 'copyFallbackText';
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'width:100%;height:240px;background:#0d1422;color:#f6e8c4;border:2px solid #6f5a4a;border-radius:2px;padding:8px;font-family:Consolas,monospace;font-size:13px;white-space:pre;';
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;';
+      const sel = document.createElement('button');
+      sel.type = 'button';
+      sel.textContent = '全选文本';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '关闭';
+      row.appendChild(sel);
+      row.appendChild(close);
+      panel.appendChild(title);
+      panel.appendChild(ta);
+      panel.appendChild(row);
+      box.appendChild(panel);
+      document.body.appendChild(box);
+      const selectAll = () => {
+        ta.focus();
+        ta.select();
+        try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+      };
+      sel.addEventListener('click', selectAll);
+      close.addEventListener('click', () => { box.style.display = 'none'; });
+      box._select = selectAll;
+      box._textarea = ta;
+    }
+    box._textarea.value = text;
+    box.style.display = 'flex';
+    setTimeout(() => box._select(), 0);
+  }
+
+  function copyText(text, okMsg) {
+    const done = () => setStatus('✓ ' + okMsg, 'ok');
+    const fail = () => {
+      setStatus('⚠ 一键复制失败，请在弹出的文本框中手动复制（已自动全选）。', 'err');
+      showCopyFallback(text);
+    };
+    // 优先同步 execCommand：仍在用户点击手势内，兼容 Safari / iOS / 旧浏览器。
+    if (legacyCopyText(text)) { done(); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fail);
+    } else fail();
   }
 
   function encodeMap(text) {
