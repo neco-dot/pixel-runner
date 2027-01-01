@@ -177,6 +177,20 @@
       </section>
 
       <section class="card">
+        <div class="side-title">云端发布</div>
+        <div id="verifyStatus" class="hintline" style="margin-top:0">通关验证：未验证</div>
+        <div class="buttons full">
+          <button id="btnVerifyPlay" type="button" class="primary">▶ 通关验证（试玩整个地图集）</button>
+          <button id="btnPublishCloud" type="button" disabled>☁ 发布到云端</button>
+        </div>
+        <div class="hintline">发布前必须先完整通关当前地图集的全部地图。通关后游戏会自动把验证结果回传；只要地图内容被修改，就需要重新验证。</div>
+        <div class="buttons full">
+          <a class="nav" href="maps.html" target="_blank" rel="noopener">☁ 打开云端地图库</a>
+          <a class="nav" id="linkSubmitIssue" href="https://github.com/neco-dot/pixel-runner/issues/new?template=map-submission.md" target="_blank" rel="noopener">GitHub 发布页</a>
+        </div>
+      </section>
+
+      <section class="card">
         <div class="palette-title">图块（点击选择）</div>
         <div class="palette" id="palette"></div>
         <details open>
@@ -263,6 +277,8 @@
   const setSelect = document.getElementById('setSelect');
   const mapListEl = document.getElementById('mapList');
   const mapCountEl = document.getElementById('mapCount');
+  const verifyStatusEl = document.getElementById('verifyStatus');
+  const btnPublishCloud = document.getElementById('btnPublishCloud');
 
   function newId(prefix) {
     return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -348,7 +364,11 @@
         if (!m || typeof m.text !== 'string') continue;
         maps.push({ id: m.id || newId('m'), name: String(m.name || ''), text: m.text, cols: m.cols || 0 });
       }
-      if (maps.length) sets.push({ id: s.id || newId('s'), name: String(s.name || '未命名地图集'), maps: maps });
+      if (maps.length) {
+        const loadedSet = { id: s.id || newId('s'), name: String(s.name || '未命名地图集'), maps: maps };
+        if (s.verify && typeof s.verify === 'object') loadedSet.verify = s.verify;
+        sets.push(loadedSet);
+      }
     }
     if (!sets.length) sets = [defaultSet()];
     const curId = localStorage.getItem(CURRENT_KEY);
@@ -385,6 +405,114 @@
     commitCurrentMap();
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
     saveStore();
+  }
+
+  // ---------- 通关验证 / 云端发布 ----------
+  function hashString(s) {
+    let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ c, 0x85ebca6b);
+    }
+    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function setFingerprint() {
+    if (!currentSet) return '';
+    commitCurrentMap();
+    return hashString(currentSet.maps.map(m => m.text).join('\n\n'));
+  }
+
+  function formatVerifyTime(ms) {
+    try { return new Date(ms).toLocaleString(); } catch (e) { return ''; }
+  }
+
+  function getVerifyState() {
+    if (!currentSet) return { ok: false, text: '未验证' };
+    const fp = setFingerprint();
+    const v = currentSet.verify;
+    if (!v || v.hash !== fp) {
+      if (v) { delete currentSet.verify; scheduleSave(); }
+      return { ok: false, text: '未验证（地图内容变化后需重新验证）' };
+    }
+    if (!v.cleared) {
+      try {
+        const raw = localStorage.getItem('pr_map_clear_' + v.token);
+        if (raw) {
+          const rec = JSON.parse(raw);
+          if (rec && rec.hash === v.hash) {
+            v.cleared = true;
+            v.time = rec.time || Date.now();
+            saveStore();
+          }
+        }
+      } catch (e) { /* localStorage 不可用时保持未验证 */ }
+    }
+    if (v.cleared) return { ok: true, text: '✓ 已通关验证（' + formatVerifyTime(v.time) + '）' };
+    return { ok: false, text: '等待游戏通关…' };
+  }
+
+  function updateVerifyStatus() {
+    const st = getVerifyState();
+    if (verifyStatusEl) {
+      verifyStatusEl.textContent = '通关验证：' + st.text;
+      verifyStatusEl.style.color = st.ok ? 'var(--green)' : '#c9c0a7';
+    }
+    if (btnPublishCloud) btnPublishCloud.disabled = !st.ok;
+    return st;
+  }
+
+  function startVerifyPlay() {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法开始验证：' + err, 'err'); return; }
+    flushSave();
+    const token = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    const hash = setFingerprint();
+    currentSet.verify = { token: token, hash: hash, cleared: false, time: 0 };
+    commitCurrentMap();
+    saveStore();
+    updateVerifyStatus();
+    const url = urlFromPayload(setPayload()) + '&verify=' + encodeURIComponent(token) + '&vhash=' + encodeURIComponent(hash);
+    const w = window.open(url, '_blank');
+    if (!w) setStatus('⚠ 浏览器拦截了验证窗口。请允许弹窗后再点一次。', 'err');
+    else setStatus('✓ 已打开验证试玩窗口。请完整通关当前地图集的全部地图（共 ' + currentSet.maps.length + ' 张）；通关后本页会自动变为「已通关验证」。', 'ok');
+  }
+
+  function cloudPublishPayload() {
+    commitCurrentMap();
+    const payload = setPayload();
+    const v = currentSet.verify || {};
+    return Object.assign({}, payload, {
+      verified: true,
+      hash: setFingerprint(),
+      verifiedAt: new Date(v.time || Date.now()).toISOString()
+    });
+  }
+
+  function publishCloud() {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法发布：' + err, 'err'); return; }
+    const st = updateVerifyStatus();
+    if (!st.ok) {
+      setStatus('⚠ 发布前必须先完整通关当前地图集，并等待验证结果回传。请点击「通关验证」先试玩整张地图集。', 'err');
+      return;
+    }
+    const payload = cloudPublishPayload();
+    const json = JSON.stringify(payload);
+    const title = '[地图] ' + (payload.name || '未命名地图集');
+    const base = 'https://github.com/neco-dot/pixel-runner/issues/new?template=map-submission.md&title=' + encodeURIComponent(title);
+    const body = '<!-- MAP_SET_JSON_START -->\n' + json + '\n<!-- MAP_SET_JSON_END -->\n\n' +
+      '- 作者通关验证：是\n- 验证时间：' + payload.verifiedAt;
+    const full = base + '&body=' + encodeURIComponent(body);
+    if (full.length <= 6500) {
+      const w = window.open(full, '_blank', 'noopener');
+      setStatus('✓ 已尝试打开 GitHub 发布页并预填地图集。若没有弹出，请允许弹窗或点侧栏「GitHub 发布页」手动粘贴。登录 GitHub 后点击 Submit new issue 提交；云端会自动校验并发布到地图库。', 'ok');
+    } else {
+      copyText(json, '地图集较大，JSON 已复制。请在 GitHub 发布页把 JSON 粘贴到两条标记之间再提交。');
+      const w = window.open(base, '_blank', 'noopener');
+      setStatus('✓ 地图集较大，JSON 已复制。若 GitHub 发布页没有自动打开，请点侧栏「GitHub 发布页」，把 JSON 粘贴到两条标记之间再提交。', 'ok');
+    }
   }
 
   function renderSetSelect() {
@@ -447,6 +575,7 @@
     mapNameInput.value = m.name || '';
     setRows(parsed.rows, parsed.cols, false);
     renderMapList();
+    updateVerifyStatus();
   }
 
   function switchMap(index) {
@@ -1153,6 +1282,15 @@
     openSet(sets[0]);
     setStatus('✓ 已删除地图集。', 'ok');
   });
+  document.getElementById('btnVerifyPlay').addEventListener('click', startVerifyPlay);
+  btnPublishCloud.addEventListener('click', publishCloud);
+  window.addEventListener('message', ev => {
+    if (ev.origin !== window.location.origin) return;
+    if (ev.data && ev.data.type === 'pixel-runner-map-cleared') updateVerifyStatus();
+  });
+  window.addEventListener('storage', updateVerifyStatus);
+  window.addEventListener('focus', updateVerifyStatus);
+  setInterval(updateVerifyStatus, 1000);
 
   document.getElementById('btnImport').addEventListener('click', () => document.getElementById('fileInput').click());
   document.getElementById('fileInput').addEventListener('change', ev => {

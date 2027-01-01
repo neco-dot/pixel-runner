@@ -72,6 +72,8 @@ public class GameManager : MonoBehaviour
     readonly List<string> customMapNames = new List<string>();
     string customSetName = "";
     string customHudLabel = "";
+    string verifyToken = "";
+    string verifyHash = "";
     string customText = "";
     string customError;
     string customStatus;
@@ -149,6 +151,18 @@ public class GameManager : MonoBehaviour
         return Encoding.UTF8.GetString(System.Convert.FromBase64String(val));
     }
 
+    static string SanitizeVerifyToken(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        StringBuilder sb = new StringBuilder();
+        foreach (char ch in value)
+        {
+            if (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_') sb.Append(ch);
+            if (sb.Length >= 64) break;
+        }
+        return sb.ToString();
+    }
+
     void StartCustomFromUrlIfPresent()
     {
         string url = Application.absoluteURL;
@@ -169,6 +183,8 @@ public class GameManager : MonoBehaviour
                     customMapNames.Clear(); customMapNames.AddRange(names);
                     customMaps.Clear(); customMaps.AddRange(maps);
                     customText = text;
+                    verifyToken = SanitizeVerifyToken(GetUrlParam(url, "verify"));
+                    verifyHash = GetUrlParam(url, "vhash") ?? "";
                     PlayerPrefs.SetString("pr_custom_text", text);
                     PlayerPrefs.Save();
                     StartGame(GameMode.Custom);
@@ -188,6 +204,8 @@ public class GameManager : MonoBehaviour
             {
                 customText = text;
                 customSetName = "";
+                verifyToken = SanitizeVerifyToken(GetUrlParam(url, "verify"));
+                verifyHash = GetUrlParam(url, "vhash") ?? "";
                 customMapNames.Clear();
                 customMaps.Clear();
                 customMaps.Add(parsed);
@@ -541,6 +559,9 @@ public class GameManager : MonoBehaviour
             players[0].StopForWin();
             if (LevelIndex + 1 >= customMaps.Count)
             {
+                // 编辑器验证通关：最后一张地图完成后写入本地通关凭据，解锁云端发布。
+                MapProof.MarkCleared(verifyToken, verifyHash);
+                verifyToken = "";
                 state = State.Complete;
                 completeCooldown = 0.8f;
             }
@@ -848,6 +869,8 @@ public class GameManager : MonoBehaviour
             return;
         }
         customSetName = setName;
+        verifyToken = "";
+        verifyHash = "";
         customMapNames.Clear(); customMapNames.AddRange(names);
         customMaps.Clear(); customMaps.AddRange(maps);
         customError = null;

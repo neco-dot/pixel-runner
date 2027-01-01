@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e1320">
+  <title>云端地图库 · Pixel Runner</title>
+  <style>
+    :root {
+      --ink: #f6e8c4; --dark: #0e1320; --panel: #141d30; --panel2: #1b2740;
+      --line: #3a2b35; --green: #7cffb2; --gold: #ffdf7a; --red: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #1b2740 0%, var(--dark) 58%, #090d16 100%);
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+      padding: 18px 14px 42px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-bottom: 14px; }
+    h1 { margin: 0; color: var(--green); font-size: clamp(22px, 3.4vw, 38px); letter-spacing: .04em;
+      text-shadow: 3px 3px 0 #222034, -2px -2px 0 #222034, 2px -2px 0 #222034; }
+    .sub { color: var(--gold); font-size: 13px; letter-spacing: .12em; }
+    .grow { flex: 1 1 30px; }
+    a.nav, .btn {
+      font-family: inherit; font-weight: 800; color: var(--ink); cursor: pointer;
+      background: #222034; border: 3px solid var(--ink); border-radius: 3px;
+      padding: 8px 13px; font-size: 14px; box-shadow: 2px 2px 0 #0b0f19;
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
+    a.nav:hover, .btn:hover { border-color: var(--gold); color: var(--gold); }
+    .card { background: var(--panel); border: 3px solid var(--line); border-radius: 4px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 14px; }
+    .intro { margin-bottom: 14px; line-height: 1.8; color: #c9c0a7; font-size: 14px; }
+    .intro b { color: var(--ink); }
+    .intro code { color: var(--gold); font-family: Consolas, monospace; background: #0c1320; padding: 1px 4px; border-radius: 2px; }
+    #list { display: grid; gap: 14px; }
+    .map-card { background: var(--panel); border: 3px solid var(--line); border-radius: 4px; padding: 14px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+    .map-card h2 { margin: 0 0 6px; font-size: 20px; color: var(--green); word-break: break-word; }
+    .meta { color: #c9c0a7; font-size: 12px; line-height: 1.8; margin-bottom: 8px; }
+    .meta b { color: var(--gold); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+    .chip { background: #10192a; border: 2px solid #3b3040; border-radius: 2px; padding: 4px 8px; font-size: 12px; color: var(--ink); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions .btn.primary { background: #1c5136; border-color: var(--green); color: #eafff2; }
+    .empty { text-align: center; padding: 28px 14px; color: #c9c0a7; line-height: 1.9; }
+    .error { color: var(--red); }
+    footer { margin-top: 18px; text-align: center; font-size: 12px; color: #817b6b; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>云端地图库</h1>
+      <div class="sub">PIXEL RUNNER · CLOUD MAP SETS</div>
+    </div>
+    <div class="grow"></div>
+    <a class="nav" href="./">▶ 返回游戏</a>
+    <a class="nav" href="editor.html">🗺 地图编辑器</a>
+    <a class="nav" href="https://github.com/neco-dot/pixel-runner" target="_blank" rel="noopener">GitHub</a>
+  </header>
+
+  <div class="intro card">
+    这里的每张地图集都先由作者在编辑器里<b>完整通关验证</b>，再通过 GitHub 发布页提交，由云端自动校验并加入本页。<br>
+    想发布自己的地图？打开 <a href="editor.html" style="color:var(--gold)">地图编辑器</a>，绘制并命名地图集 → 点「通关验证」完整通关 →「发布到云端」提交。
+  </div>
+
+  <div id="list"><div class="card empty">正在加载云端地图集…</div></div>
+  <footer>地图内容由玩家发布；如发现异常可到 GitHub 仓库提交 issue。</footer>
+</div>
+<script>
+(function () {
+  'use strict';
+  const ROWS = 11, MIN_W = 20, MAX_W = 240;
+  const TILES = { '.': 1, '#': 1, '=': 1, 'o': 1, '^': 1, 'L': 1, 'T': 1, 'E': 1, 'C': 1, 'F': 1, 'B': 1 };
+  const listEl = document.getElementById('list');
+
+  function encodeMap(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function validMap(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (lines.length !== ROWS) return false;
+    let w = 0; for (const s of lines) w = Math.max(w, s.length);
+    if (w < MIN_W || w > MAX_W) return false;
+    let ground = false, goal = false;
+    for (const line of lines) {
+      if (line.length !== w) return false;
+      for (const ch of line) {
+        if (!(ch in TILES)) return false;
+        if (ch === '#') ground = true;
+        if (ch === 'F') goal = true;
+      }
+    }
+    return ground && goal;
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function showEmpty(message) {
+    listEl.innerHTML = '';
+    const card = el('div', 'card empty');
+    const p = el('div', '', message || '云端还没有地图集。');
+    card.appendChild(p);
+    const hint = el('div', '', '打开地图编辑器，通关验证后发布第一张吧！');
+    hint.style.marginTop = '8px';
+    card.appendChild(hint);
+    listEl.appendChild(card);
+  }
+
+  async function buildCard(entry) {
+    if (!entry || typeof entry.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(entry.id)) return null;
+    const file = typeof entry.file === 'string' && /^maps\/[a-zA-Z0-9_.-]+\.json$/.test(entry.file) ? entry.file : ('maps/' + entry.id + '.json');
+    const res = await fetch(file, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const payload = await res.json();
+    if (!payload || !Array.isArray(payload.maps) || !payload.maps.length) throw new Error('地图集内容为空');
+    const maps = [];
+    for (const m of payload.maps) {
+      if (!m || typeof m.map !== 'string' || !validMap(m.map)) throw new Error('地图内容无效');
+      maps.push({ name: String(m.name || ('地图 ' + (maps.length + 1))).slice(0, 40), map: m.map.trim() });
+    }
+    const clean = { v: 1, name: String(payload.name || entry.name || '未命名地图集').slice(0, 40), maps: maps };
+    const enc = encodeMap(JSON.stringify(clean));
+    const card = el('div', 'map-card');
+    card.id = entry.id;
+    card.appendChild(el('h2', '', clean.name));
+    const meta = el('div', 'meta');
+    meta.innerHTML = '';
+    meta.appendChild(document.createTextNode(String(maps.length) + ' 张地图 · 作者 '));
+    const author = el('b', '', '@' + String(entry.author || payload.author || 'unknown'));
+    meta.appendChild(author);
+    meta.appendChild(document.createTextNode(' · 更新 ' + String(entry.updatedAt || payload.publishedAt || '').replace('T', ' ').replace('Z', ' UTC')));
+    card.appendChild(meta);
+    const chips = el('div', 'chips');
+    maps.forEach((m, i) => chips.appendChild(el('span', 'chip', (i + 1) + '. ' + m.name)));
+    card.appendChild(chips);
+    const actions = el('div', 'actions');
+    const play = el('a', 'btn primary', '▶ 试玩地图集');
+    play.href = './?maps=' + enc;
+    play.target = '_blank'; play.rel = 'noopener';
+    actions.appendChild(play);
+    const edit = el('a', 'btn', '✎ 在编辑器打开');
+    edit.href = 'editor.html?maps=' + enc;
+    edit.target = '_blank'; edit.rel = 'noopener';
+    actions.appendChild(edit);
+    card.appendChild(actions);
+    return card;
+  }
+
+  async function load() {
+    let entries;
+    try {
+      const res = await fetch('maps/index.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      entries = await res.json();
+    } catch (e) {
+      showEmpty('云端地图索引暂时无法读取：' + e.message);
+      return;
+    }
+    if (!Array.isArray(entries) || !entries.length) { showEmpty(); return; }
+    listEl.innerHTML = '';
+    let shown = 0;
+    for (const entry of entries) {
+      try {
+        const card = await buildCard(entry);
+        if (!card) continue;
+        listEl.appendChild(card);
+        shown++;
+      } catch (e) {
+        const bad = el('div', 'card error', '一张云端地图集加载失败：' + String(entry && entry.name || '') + '（' + e.message + '）');
+        listEl.appendChild(bad);
+      }
+    }
+    if (!shown) showEmpty('云端暂时没有可用的地图集。');
+    const target = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+    if (target) {
+      const card = document.getElementById(target);
+      if (card) card.scrollIntoView();
+    }
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>
