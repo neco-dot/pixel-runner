@@ -361,13 +361,13 @@ public class GameManager : MonoBehaviour
         ApplyOnlineVisibility();
     }
 
-    // 联机手机端默认隐藏对手（可在作弊选项里关闭）；隐藏的只是外观，物理/判定保持不变。
+    // 联机时始终隐藏对手外观，只记录对手位置/碰撞，用于房主判定与同步。
     void ApplyOnlineVisibility()
     {
         if (online == null || !online.IsActive || !onlineStarted) return;
         int remote = 1 - OnlineLocalIndex;
         if (players[OnlineLocalIndex] != null) players[OnlineLocalIndex].SetVisualVisible(true);
-        if (players[remote] != null) players[remote].SetVisualVisible(!Cheats.HideOnlineOpponent);
+        if (players[remote] != null) players[remote].SetVisualVisible(false);
     }
 
     // 背景底图 140 格宽；长图冒险 / 自定义地图加宽时横向拉伸覆盖整张地图，避免天空出现空白边。
@@ -682,8 +682,8 @@ public class GameManager : MonoBehaviour
     void HandleCheatMenuInput()
     {
         if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) { state = State.Menu; menuIndex = 7; return; }
-        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) cheatIndex = (cheatIndex + 3) % 4;
-        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) cheatIndex = (cheatIndex + 1) % 4;
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) cheatIndex = (cheatIndex + 2) % 3;
+        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) cheatIndex = (cheatIndex + 1) % 3;
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
             ActivateCheatRow();
     }
@@ -692,7 +692,6 @@ public class GameManager : MonoBehaviour
     {
         if (cheatIndex == 0) Cheats.KillEnemiesOnStomp = !Cheats.KillEnemiesOnStomp;
         else if (cheatIndex == 1) Cheats.InfiniteAirJumps = !Cheats.InfiniteAirJumps;
-        else if (cheatIndex == 2) { Cheats.HideOnlineOpponent = !Cheats.HideOnlineOpponent; ApplyOnlineVisibility(); }
         else { state = State.Menu; menuIndex = 7; }
     }
 
@@ -1484,7 +1483,7 @@ public class GameManager : MonoBehaviour
         DrawCentered("ui_cheat_tip", cx, y, smallScale);
         y += (tip != null ? tip.height * smallScale : 26f) + (compact ? 8f : 24f);
 
-        string[] labels = { "ui_cheat_kill", "ui_cheat_jumps", "ui_cheat_hide", "ui_cheat_back" };
+        string[] labels = { "ui_cheat_kill", "ui_cheat_jumps", "ui_cheat_back" };
         float rowW = Mathf.Min(panelW - 60f, 680f);
         float rowX = cx - rowW * 0.5f;
         float rowH = compact ? 34f : Mathf.Max(40f, H * 0.075f);
@@ -1507,9 +1506,9 @@ public class GameManager : MonoBehaviour
             if (lab != null)
                 GUI.DrawTexture(new Rect(rowX + 18f, y + (rowH - lab.height * rowScale) * 0.5f, lab.width * rowScale, lab.height * rowScale),
                                 lab, ScaleMode.StretchToFill, true);
-            if (i < 3)
+            if (i < labels.Length - 1)
             {
-                bool on = i == 0 ? Cheats.KillEnemiesOnStomp : (i == 1 ? Cheats.InfiniteAirJumps : Cheats.HideOnlineOpponent);
+                bool on = i == 0 ? Cheats.KillEnemiesOnStomp : Cheats.InfiniteAirJumps;
                 Texture2D tog = on ? onTex : offTex;
                 if (tog != null)
                     GUI.DrawTexture(new Rect(rowX + rowW - toggleW - 18f, y + (rowH - tog.height * rowScale) * 0.5f, toggleW, tog.height * rowScale),
@@ -1521,7 +1520,7 @@ public class GameManager : MonoBehaviour
         var ev = Event.current;
         if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < labels.Length; i++)
             {
                 if (cheatRects[i].Contains(ev.mousePosition))
                 {

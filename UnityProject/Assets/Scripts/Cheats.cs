@@ -15,14 +15,4 @@ public static class Cheats
         set { PlayerPrefs.SetInt("pr_cheat_infinite_jumps", value ? 1 : 0); PlayerPrefs.Save(); }
     }
 
-    // 手机浏览器默认隐藏联机对手；桌面端默认显示。用户可在「作弊选项」里修改。
-    public static bool HideOnlineOpponent
-    {
-        get
-        {
-            int def = (Application.platform == RuntimePlatform.WebGLPlayer && NetTransport.IsMobile) ? 1 : 0;
-            return PlayerPrefs.GetInt("pr_cheat_hide_opponent", def) != 0;
-        }
-        set { PlayerPrefs.SetInt("pr_cheat_hide_opponent", value ? 1 : 0); PlayerPrefs.Save(); }
-    }
 }
