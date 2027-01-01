@@ -79,7 +79,8 @@ public static class TouchControls
     public static void DrawOnGUI()
     {
         if (!Enabled) return;
-        if (GameManager.Instance != null && GameManager.Instance.Mode == GameMode.TwoPlayer) return;
+        if (GameManager.Instance != null && GameManager.Instance.Mode == GameMode.TwoPlayer &&
+            !GameManager.Instance.OnlinePlayActive) return;
         Layout();
         Draw(rects[0], "ui_touch_left");
         Draw(rects[1], "ui_touch_right");

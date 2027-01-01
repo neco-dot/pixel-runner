@@ -64,11 +64,13 @@ public class PlayerController : MonoBehaviour
         }
         TouchControls.Refresh();
 
-        // 键位来自主菜单的「自定义键位」；WebGL 触屏按钮只控制 P1
+        // 键位来自主菜单的「自定义键位」；单人/冒险/自定义触屏控制 P1，联机时触屏控制本机玩家。
         KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
         KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
         KeyCode kJump = KeyBindings.Get(PlayerIndex * 3 + 2);
-        bool touchHere = PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer;
+        bool online = GameManager.Instance.OnlinePlayActive;
+        bool touchHere = online ? PlayerIndex == GameManager.Instance.OnlineLocalIndex
+                                : (PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer);
         bool jumpDown;
         bool moving;
         if (UseRemoteInput)
@@ -134,7 +136,10 @@ public class PlayerController : MonoBehaviour
         }
         else
         {
-            if (PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer)
+            bool touchHere = GameManager.Instance.OnlinePlayActive
+                ? PlayerIndex == GameManager.Instance.OnlineLocalIndex
+                : (PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer);
+            if (touchHere)
                 h = TouchControls.Horizontal;
             KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
             KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);

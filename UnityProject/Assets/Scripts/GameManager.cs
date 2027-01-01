@@ -15,6 +15,9 @@ public class GameManager : MonoBehaviour
     public PlayerController[] Players { get; private set; } = new PlayerController[2];
     public PlayerController Player { get { return players[0]; } }
     public bool IsPaused { get { return state == State.Paused; } }
+    // 联机进行中：每个客户端只显示自己的角色（全屏），本地 2P 仍使用左右分屏。
+    public bool OnlinePlayActive { get { return online != null && online.IsActive && onlineStarted; } }
+    public int OnlineLocalIndex { get { return OnlinePlayActive && online.Role == OnlineRole.Guest ? 1 : 0; } }
 
     PlayerController[] players = new PlayerController[2];
     CameraFollow cameraFollow;
@@ -309,6 +312,35 @@ public class GameManager : MonoBehaviour
             cameraFollowP2.target = null;
         }
         ApplyTheme(mode == GameMode.Adventure ? 3 : index);
+        if (OnlinePlayActive) ApplyOnlineViewForRole();
+    }
+
+    // 联机：房主全屏跟随 P1，客人全屏跟随 P2；同时恢复远端角色的输入/木偶状态（切关重建角色后也要重新设置）。
+    void ApplyOnlineViewForRole()
+    {
+        if (online == null || !online.IsActive) return;
+        if (online.Role == OnlineRole.Host)
+        {
+            if (players[1] != null) players[1].UseRemoteInput = true;
+        }
+        else if (online.Role == OnlineRole.Guest)
+        {
+            MarkOnlinePuppets();
+        }
+        int local = online.Role == OnlineRole.Guest ? 1 : 0;
+        if (camP2 != null) camP2.enabled = false;
+        if (cam != null)
+        {
+            cam.rect = new Rect(0f, 0f, 1f, 1f);
+            cam.orthographicSize = 5f;
+        }
+        if (cameraFollow != null && players[local] != null)
+        {
+            cameraFollow.target = players[local].transform;
+            cameraFollow.fixedY = 3.5f;
+            cameraFollow.transform.position = new Vector3(players[local].transform.position.x, 3.5f, -10f);
+        }
+        if (cameraFollowP2 != null) cameraFollowP2.target = null;
     }
 
     // 背景底图 140 格宽；长图冒险 / 自定义地图加宽时横向拉伸覆盖整张地图，避免天空出现空白边。
@@ -933,6 +965,7 @@ public class GameManager : MonoBehaviour
         }
         else if (online.Role == OnlineRole.Guest && onlineStarted)
         {
+            TouchControls.Refresh();
             if (now - onlineInputTimer >= 0.033f)
             {
                 onlineInputTimer = now;
@@ -942,8 +975,14 @@ public class GameManager : MonoBehaviour
                 {
                     if (Input.GetKey(KeyBindings.Get(3))) h -= 1f;
                     if (Input.GetKey(KeyBindings.Get(4))) h += 1f;
-                    jump = Input.GetKeyDown(KeyBindings.Get(5));
+                    if (TouchControls.Enabled)
+                    {
+                        h += TouchControls.Horizontal;
+                        if (TouchControls.JumpPressed) jump = true;
+                    }
+                    jump = jump || Input.GetKeyDown(KeyBindings.Get(5));
                 }
+                h = Mathf.Clamp(h, -1f, 1f);
                 online.SendInput(h, jump);
             }
             if (now - online.LastPeerTime > 12f) OnlinePeerLost();
@@ -985,7 +1024,8 @@ public class GameManager : MonoBehaviour
         if (state == State.CustomImport) { DrawCustomImport(); return; }
         if (state == State.Paused) { DrawPause(); return; }
 
-        if (mode == GameMode.TwoPlayer) DrawTwoPlayerHud();
+        if (OnlinePlayActive) DrawOnlineHud();
+        else if (mode == GameMode.TwoPlayer) DrawTwoPlayerHud();
         else DrawSingleHud();
 
         if (state == State.Dead)
@@ -1030,19 +1070,30 @@ public class GameManager : MonoBehaviour
         else DrawControlsHint(16f, 82f, 0);
     }
 
+    // 联机全屏 HUD：只显示自己这一侧的角色数据与操作提示。
+    void DrawOnlineHud()
+    {
+        bool guest = online != null && online.Role == OnlineRole.Guest;
+        int local = guest ? 1 : 0;
+        DrawTex("ui_hud_level_" + LevelIndex, 16f, 14f, 2f);
+        string coinsName = (guest ? "ui_hud_p2_coins_" : "ui_hud_p1_coins_") +
+                           LevelIndex + "_" + Mathf.Min(coins[local], TotalCoins);
+        DrawTex(coinsName, 16f, 48f, 2f);
+        if (TouchControls.Enabled) DrawTex("ui_hud_controls_touch", 16f, 82f, 2f);
+        else DrawControlsHint(16f, 82f, local);
+    }
+
     void DrawTwoPlayerHud()
     {
-        // 关卡标题放顶部正中，两边的玩家金币/键位提示各自靠本半屏左上角
+        // 本地 2P：关卡标题放顶部正中，两边的玩家金币/键位提示各自靠本半屏左上角
         Texture2D lvl = PixelUI.Get("ui_hud_level_" + LevelIndex);
         if (lvl != null)
             GUI.DrawTexture(new Rect((Screen.width - lvl.width * 2f) * 0.5f, 8f, lvl.width * 2f, lvl.height * 2f), lvl, ScaleMode.StretchToFill, true);
         float half = Screen.width * 0.5f;
         DrawTex("ui_hud_p1_coins_" + LevelIndex + "_" + Mathf.Min(coins[0], TotalCoins), 12f, 44f, 2f);
         DrawTex("ui_hud_p2_coins_" + LevelIndex + "_" + Mathf.Min(coins[1], TotalCoins), half + 12f, 44f, 2f);
-        bool onlineGuest = online != null && online.IsActive && onlineStarted && online.Role == OnlineRole.Guest;
-        bool onlineHost = online != null && online.IsActive && onlineStarted && online.Role == OnlineRole.Host;
-        if (!onlineGuest) DrawControlsHint(12f, 78f, 0, half);
-        if (!onlineHost) DrawControlsHint(half + 12f, 78f, 1, half);
+        DrawControlsHint(12f, 78f, 0, half);
+        DrawControlsHint(half + 12f, 78f, 1, half);
 
         // 分屏中线
         GUI.color = new Color(0.1f, 0.12f, 0.18f, 0.85f);
