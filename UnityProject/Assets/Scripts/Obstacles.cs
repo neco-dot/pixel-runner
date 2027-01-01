@@ -98,6 +98,8 @@ public class Projectile : MonoBehaviour
         PlayerController pc = other.GetComponent<PlayerController>();
         if (pc != null)
         {
+            // 客人端本地预测角色不处理本地子弹命中，死亡/重生以房主快照为准。
+            if (pc.OnlineGuestPrediction) return;
             GameManager.Instance.OnPlayerDeath(pc.PlayerIndex);
             Destroy(gameObject);
             return;

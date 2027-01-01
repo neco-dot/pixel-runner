@@ -24,6 +24,7 @@ public class PlayerController : MonoBehaviour
     public bool Dead { get; private set; }
     public bool Frozen { get; private set; }
     public bool UseRemoteInput { get; set; }
+    public bool OnlineGuestPrediction { get; private set; }
     public bool IsPuppet { get; private set; }
     public float VerticalVelocity { get { return rb != null ? rb.velocity.y : 0f; } }
     public float HorizontalVelocity { get { return rb != null ? rb.velocity.x : 0f; } }
@@ -113,7 +114,7 @@ public class PlayerController : MonoBehaviour
             sr.sprite = PixelArt.player_idle;
         }
 
-        if (transform.position.y < GameManager.Instance.KillY)
+        if (!OnlineGuestPrediction && transform.position.y < GameManager.Instance.KillY)
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
     }
 
@@ -259,6 +260,60 @@ public class PlayerController : MonoBehaviour
         }
     }
 
+    // 联机客人：自己的 P2 在本地做预测模拟，输入即时响应；房主仍然是最终权威。
+    public void SetOnlineGuestPrediction(bool enabled)
+    {
+        OnlineGuestPrediction = enabled;
+        if (!enabled) return;
+        IsPuppet = false;
+        UseRemoteInput = false;
+        Dead = false;
+        Frozen = false;
+        jumpRequested = false;
+        remoteJump = false;
+        isGrounded = true;
+        airJumps = maxAirJumps;
+        lastGroundContactTime = Time.time;
+        if (rb != null)
+        {
+            rb.velocity = Vector2.zero;
+            rb.simulated = true;
+        }
+        sr.sprite = PixelArt.player_idle;
+    }
+
+    // 客人端对本地预测角色的房主快照：只处理死亡/冻结/大偏差，正常移动不打断本地手感。
+    public void ApplyOnlinePredictionSnapshot(float x, float y, float vx, float vy, bool hostDead, bool hostFrozen)
+    {
+        if (!OnlineGuestPrediction) return;
+        if (hostDead)
+        {
+            if (!Dead) Kill();
+            return;
+        }
+        if (Dead)
+        {
+            RespawnAt(new Vector3(x, y, 0f));
+            return;
+        }
+        if (hostFrozen)
+        {
+            if (!Frozen)
+            {
+                StopForWin();
+                transform.position = new Vector3(x, y, 0f);
+            }
+            return;
+        }
+        if (Frozen) return;
+        Vector2 error = (Vector2)transform.position - new Vector2(x, y);
+        if (error.magnitude > 2.5f)
+        {
+            transform.position = new Vector3(x, y, 0f);
+            if (rb != null) rb.velocity = new Vector2(vx, vy);
+        }
+    }
+
     public void ApplyNetState(float x, float y, float vx, float vy, bool dead, bool frozen)
     {
         if (!IsPuppet) return;
@@ -291,6 +346,7 @@ public class PlayerController : MonoBehaviour
         Dead = false;
         Frozen = false;
         jumpRequested = false;
+        remoteJump = false;
         isGrounded = true;
         airJumps = maxAirJumps;
         animTimer = 0f;
@@ -306,6 +362,7 @@ public class PlayerController : MonoBehaviour
     void OnTriggerEnter2D(Collider2D other)
     {
         if (Dead || IsPuppet) return;
+        if (OnlineGuestPrediction) return;
         Checkpoint checkpoint = other.GetComponent<Checkpoint>();
         if (checkpoint != null)
         {

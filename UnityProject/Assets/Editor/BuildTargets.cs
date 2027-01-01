@@ -73,8 +73,10 @@ public static class BuildTargets
     {
         ApplyBranding();
         PlayerSettings.SetScriptingBackend(BuildTargetGroup.WebGL, ScriptingImplementation.Mono2x);
-        PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
-        PlayerSettings.WebGL.decompressionFallback = false;
+        // GitHub Pages 不会替 .br 设置 Content-Encoding，因此启用 Unity 的 JS 解压回退；
+        // 仍比传输 10MB+ 的未压缩 wasm 快得多，可避免加载条长时间停在 90%。
+        PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
+        PlayerSettings.WebGL.decompressionFallback = true;
         PlayerSettings.WebGL.linkerTarget = WebGLLinkerTarget.Wasm;
         PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
         string outDir = GetOutDir("docs");

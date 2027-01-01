@@ -57,6 +57,7 @@
       transition: width .12s linear;
     }
     #status { margin-top: 12px; font-size: 14px; color: #f6e8c4; min-height: 20px; }
+    #slowtip { display: none; margin-top: 14px; max-width: 520px; font-size: 12px; line-height: 1.7; color: #f6e8c4; }
     .badge { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; gap: 8px; }
     button.ctl {
       cursor: pointer; background: rgba(34,32,52,.85); color: #f6e8c4;
@@ -99,6 +100,8 @@
         <div class="sub">PIXEL RUNNER · 6 LEVELS</div>
         <div class="bar"><div id="barfill"></div></div>
         <div id="status">加载中 0%</div>
+        <div id="slowtip"></div>
+        <button class="ctl" id="btn-reload" type="button" style="display:none;margin-top:14px">↻ 重新加载</button>
       </div>
     </div>
   </div>
@@ -110,12 +113,27 @@
       var barfill = document.getElementById('barfill');
       var statusEl = document.getElementById('status');
       var overlay = document.getElementById('loading-overlay');
+      var slowtip = document.getElementById('slowtip');
+      var reloadBtn = document.getElementById('btn-reload');
       var buildUrl = 'Build';
+      var loadStart = Date.now();
+      var slowTimer = null;
+
+      reloadBtn.addEventListener('click', function () { location.reload(); });
+      slowTimer = setInterval(function () {
+        if (overlay.style.display === 'none') return;
+        var elapsed = (Date.now() - loadStart) / 1000;
+        if (elapsed >= 15 && slowtip.style.display !== 'block') {
+          slowtip.style.display = 'block';
+          slowtip.textContent = '仍在下载/解压 WebGL 引擎。首次加载文件较大；若长时间停在 90% 不动，可以重新加载或切换网络。';
+        }
+        if (elapsed >= 45) reloadBtn.style.display = 'inline-flex';
+      }, 2000);
 
       var config = {
-        dataUrl: buildUrl + '/webgl.data',
-        frameworkUrl: buildUrl + '/webgl.framework.js',
-        codeUrl: buildUrl + '/webgl.wasm',
+        dataUrl: buildUrl + '/webgl.data.unityweb',
+        frameworkUrl: buildUrl + '/webgl.framework.js.unityweb',
+        codeUrl: buildUrl + '/webgl.wasm.unityweb',
         streamingAssetsUrl: 'StreamingAssets',
         companyName: 'neco-dot',
         productName: 'Pixel Runner',
@@ -148,6 +166,7 @@
         }).then(function (instance) {
           window.__pixelRunner = instance;
           overlay.style.display = 'none';
+          if (slowTimer) clearInterval(slowTimer);
           document.getElementById('btn-fullscreen').addEventListener('click', function () {
             if (instance && instance.SetFullscreen) instance.SetFullscreen(1);
           });

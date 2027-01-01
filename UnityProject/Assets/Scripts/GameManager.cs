@@ -317,7 +317,7 @@ public class GameManager : MonoBehaviour
         if (OnlinePlayActive) ApplyOnlineViewForRole();
     }
 
-    // 联机：房主全屏跟随 P1，客人全屏跟随 P2；同时恢复远端角色的输入/木偶状态（切关重建角色后也要重新设置）。
+    // 联机：房主全屏跟随 P1，客人全屏跟随 P2；房主的 P2 接受客人输入，客人的 P2 做本地预测，P1 始终是木偶。
     void ApplyOnlineViewForRole()
     {
         if (online == null || !online.IsActive) return;
@@ -327,7 +327,16 @@ public class GameManager : MonoBehaviour
         }
         else if (online.Role == OnlineRole.Guest)
         {
-            MarkOnlinePuppets();
+            if (players[0] != null)
+            {
+                players[0].SetPuppet(true);
+                players[0].SetLocked(false);
+            }
+            if (players[1] != null)
+            {
+                players[1].SetOnlineGuestPrediction(true);
+                players[1].SetLocked(false);
+            }
         }
         int local = online.Role == OnlineRole.Guest ? 1 : 0;
         if (camP2 != null) camP2.enabled = false;
@@ -844,18 +853,6 @@ public class GameManager : MonoBehaviour
         online.SendStart(0);
     }
 
-    void MarkOnlinePuppets()
-    {
-        for (int i = 0; i < 2; i++)
-        {
-            if (players[i] != null)
-            {
-                players[i].SetPuppet(true);
-                players[i].SetLocked(false);
-            }
-        }
-    }
-
     void OnOnlineMessage(NetMsg msg)
     {
         if (msg == null || online == null) return;
@@ -866,7 +863,6 @@ public class GameManager : MonoBehaviour
             mode = GameMode.TwoPlayer;
             roundWins[0] = roundWins[1] = 0;
             LoadLevel(msg.level);
-            MarkOnlinePuppets();
             return;
         }
         if (!onlineStarted) return;
@@ -891,15 +887,19 @@ public class GameManager : MonoBehaviour
     {
         if (msg.lvl != LevelIndex)
         {
-            // 房主已经把比赛推进到下一关。重新生成同一张地图，仍然把两个角色当成网络木偶。
+            // 房主已经把比赛推进到下一关。重新生成同一张地图并恢复联机角色配置。
             mode = GameMode.TwoPlayer;
             LoadLevel(msg.lvl);
-            MarkOnlinePuppets();
         }
         if (players[0] != null)
             players[0].ApplyNetState(msg.x0, msg.y0, msg.vx0, msg.vy0, msg.d0 == 1, msg.f0 == 1);
         if (players[1] != null)
-            players[1].ApplyNetState(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
+        {
+            if (players[1].OnlineGuestPrediction)
+                players[1].ApplyOnlinePredictionSnapshot(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
+            else
+                players[1].ApplyNetState(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
+        }
         coins[0] = Mathf.Max(0, msg.c0);
         coins[1] = Mathf.Max(0, msg.c1);
         roundWins[0] = Mathf.Max(0, msg.w0);
