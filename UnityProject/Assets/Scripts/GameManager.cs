@@ -40,6 +40,8 @@ public class GameManager : MonoBehaviour
     float[] respawnTimers = new float[2];
     readonly int[] checkpointCols = new int[] { -1, -1 };
     readonly float[] headBounceCooldown = new float[2];
+    readonly float[] headStompPrevFeet = new float[] { float.NaN, float.NaN };
+    readonly float[] headStompPrevHead = new float[] { float.NaN, float.NaN };
     int roundWinner = -1;
     float timer;
     float completeCooldown;
@@ -264,6 +266,8 @@ public class GameManager : MonoBehaviour
         respawnTimers[0] = respawnTimers[1] = 0f;
         checkpointCols[0] = checkpointCols[1] = -1;
         headBounceCooldown[0] = headBounceCooldown[1] = 0f;
+        headStompPrevFeet[0] = headStompPrevFeet[1] = float.NaN;
+        headStompPrevHead[0] = headStompPrevHead[1] = float.NaN;
         capturingKey = false;
         state = State.Playing;
 
@@ -510,19 +514,40 @@ public class GameManager : MonoBehaviour
                             respawnTimers[i] = 0f;
                         }
                     }
-                    // 踩别人的头弹起（可连续踩头升天）
+                    // 踩别人的头弹起（可连续踩头升天）：
+                    // 水平判定放宽到 0.78 格（出生时两人相距 0.6 格也能踩），高度带宽 0.75 格，
+                    // 并用上一帧脚底/头顶位置做跨帧判定，避免高速下落时恰好跳过窄区间。
                     if (headBounceCooldown[i] > 0f) headBounceCooldown[i] -= Time.deltaTime;
                     PlayerController a = players[i], b = players[1 - i];
-                    if (a != null && b != null && !a.Dead && !b.Dead && !a.Frozen && headBounceCooldown[i] <= 0f &&
-                        a.VerticalVelocity < 0.5f && Mathf.Abs(a.transform.position.x - b.transform.position.x) < 0.48f)
+                    if (a != null && b != null && !a.Dead && !b.Dead && !a.Frozen && !b.Frozen)
                     {
+                        float dx = Mathf.Abs(a.transform.position.x - b.transform.position.x);
                         float topB = b.transform.position.y + 1.08f;
                         float feetA = a.transform.position.y;
-                        if (feetA <= topB + 0.06f && feetA >= topB - 0.38f)
+                        bool inBand = feetA <= topB + 0.15f && feetA >= topB - 0.60f;
+                        bool crossed = !float.IsNaN(headStompPrevFeet[i]) && !float.IsNaN(headStompPrevHead[1 - i]) &&
+                                       headStompPrevFeet[i] >= headStompPrevHead[1 - i] - 0.05f &&
+                                       feetA <= topB + 0.10f;
+                        if (headBounceCooldown[i] <= 0f && a.VerticalVelocity < 1.0f && dx < 0.78f && (inBand || crossed))
                         {
                             a.BounceFrom(12.5f);
-                            headBounceCooldown[i] = 0.22f;
+                            headBounceCooldown[i] = 0.25f;
                         }
+                    }
+                }
+                // 跨帧追踪放在两名玩家都判定完之后，避免先更新的一方污染另一方的“上一帧头顶”数据。
+                for (int i = 0; i < 2; i++)
+                {
+                    PlayerController p = players[i];
+                    if (p == null || p.Dead || p.Frozen)
+                    {
+                        headStompPrevFeet[i] = float.NaN;
+                        headStompPrevHead[i] = float.NaN;
+                    }
+                    else
+                    {
+                        headStompPrevFeet[i] = p.transform.position.y;
+                        headStompPrevHead[i] = p.transform.position.y + 1.08f;
                     }
                 }
             }
@@ -715,6 +740,7 @@ public class GameManager : MonoBehaviour
         return c == LevelData.Ground || c == LevelData.Platform || c == LevelData.Spike ||
                c == LevelData.Coin || c == LevelData.Flag || c == LevelData.Turret ||
                c == LevelData.Lava || c == LevelData.Enemy || c == LevelData.Checkpoint ||
+               c == LevelData.Trampoline ||
                c == LevelData.Empty;
     }
 

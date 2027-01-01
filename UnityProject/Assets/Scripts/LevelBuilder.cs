@@ -48,6 +48,7 @@ public static class LevelBuilder
                 else if (c == LevelData.Lava) BuildLava(x, y, parent);
                 else if (c == LevelData.Enemy) BuildEnemy(x, y, parent);
                 else if (c == LevelData.Checkpoint) BuildCheckpoint(x, y, parent);
+                else if (c == LevelData.Trampoline) BuildTrampoline(x, y, parent);
             }
         }
 
@@ -150,6 +151,25 @@ public static class LevelBuilder
         col.isTrigger = true;
         col.size = new Vector2(0.75f, 1.2f);
         col.offset = new Vector2(0f, 0.6f);
+    }
+
+    static void BuildTrampoline(int x, int y, Transform parent)
+    {
+        var go = new GameObject("Trampoline");
+        go.transform.SetParent(parent, false);
+        go.transform.position = new Vector3(x + 0.5f, y + 0.5f, 0f);
+
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = PixelArt.trampoline;
+        sr.sortingOrder = 1;
+
+        // 只有弹垫上部是触发区；从上方落下时由 PlayerController 触发弹起。
+        var col = go.AddComponent<BoxCollider2D>();
+        col.isTrigger = true;
+        col.size = new Vector2(0.9f, 0.3f);
+        col.offset = new Vector2(0f, 0.28f);
+
+        go.AddComponent<Trampoline>();
     }
 
     static void BuildLava(int x, int y, Transform parent)

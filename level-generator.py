@@ -13,11 +13,12 @@ OUT_CS = os.path.join(ROOT, 'UnityProject', 'Assets', 'Scripts', 'LevelData.cs')
 OUT_TXT = os.path.join(ROOT, 'level-preview.txt')
 
 HEIGHT = 12
-VALID = set('#=^oF.TLEC')
+VALID = set('#=^oF.TLECB')
 
 
 def make_level(width, spikes=(), gaps=(), coins=(), ledges=(), platforms=(),
-               turrets=(), enemies=(), lava_pits=(), flag_col=None, checkpoint_fracs=(0.34, 0.67)):
+               turrets=(), enemies=(), lava_pits=(), flag_col=None, checkpoint_fracs=(0.34, 0.67),
+               trampoline_fracs=(0.24, 0.62, 0.84)):
     rows = [['.'] * width for _ in range(HEIGHT)]
     # 地面：底部两行 (y=0,1 -> rows 11,10)
     for r in (10, 11):
@@ -78,9 +79,35 @@ def make_level(width, spikes=(), gaps=(), coins=(), ledges=(), platforms=(),
     if conflicts:
         raise ValueError('placement conflicts: %r' % (conflicts,))
     result = [''.join(r) for r in rows]
+    if trampoline_fracs:
+        result = add_trampolines(result, trampoline_fracs)
     if checkpoint_fracs:
         result = add_checkpoints(result, checkpoint_fracs)
     return result
+
+
+def add_trampolines(rows, fractions):
+    """在出生点安全列的上方（y=2，站在地面前方）自动放蹦床 B，远离已有障碍/门/存档点。"""
+    out = [list(r) for r in rows]
+    w = len(out[0]); h = len(out)
+    r = h - 3                      # 与机关/金币/门同一高度（主关是 y=2）
+    chosen = []
+    for frac in fractions:
+        ideal = int(w * frac)
+        best = None
+        for off in range(w):
+            for c in (ideal + off, ideal - off):
+                if c < 6 or c > w - 7 or c in chosen or c - 1 in chosen or c + 1 in chosen: continue
+                if out[r][c] != '.' or out[r + 1][c] != '#': continue
+                if out[r - 1][c] != '.' or out[r - 2][c] != '.': continue
+                if out[r][c - 1] in 'BTECF^' or out[r][c + 1] in 'BTECF^': continue
+                best = c
+                break
+            if best is not None: break
+        if best is not None:
+            out[r][best] = 'B'
+            chosen.append(best)
+    return [''.join(r) for r in out]
 
 
 def add_checkpoints(rows, fractions):
@@ -97,7 +124,7 @@ def add_checkpoints(rows, fractions):
                 if c - 1 in chosen or c + 1 in chosen: continue
                 if out[9][c] != '.' or out[8][c] != '.': continue
                 if out[10][c] != '#': continue
-                if out[9][c - 1] in '^TLECF' or out[9][c + 1] in '^TLECF': continue
+                if out[9][c - 1] in '^TLECFB' or out[9][c + 1] in '^TLECFB': continue
                 best = c
                 break
             if best is not None: break
@@ -231,7 +258,8 @@ def make_adventure():
     enemies = [14, 40, 76, 108, 130, 156, 178]
     rows = make_level(w, spikes=spikes, gaps=gaps, coins=[], ledges=ledges, platforms=platforms,
                       turrets=turrets, enemies=enemies, lava_pits=lava_pits, flag_col=191,
-                      checkpoint_fracs=(0.15, 0.30, 0.45, 0.60, 0.75, 0.90))
+                      checkpoint_fracs=(0.15, 0.30, 0.45, 0.60, 0.75, 0.90),
+                      trampoline_fracs=(0.20, 0.38, 0.56, 0.72, 0.88))
     out = [list(r) for r in rows]
     for c in range(4, w - 4, 4):
         if out[9][c] == '.': out[9][c] = 'o'
@@ -290,6 +318,7 @@ def emit_csharp(levels):
     lines.append('    public const char Lava = \'L\';')
     lines.append('    public const char Enemy = \'E\';')
     lines.append('    public const char Checkpoint = \'C\';')
+    lines.append('    public const char Trampoline = \'B\';')
     lines.append('    public const char Empty = \'.\';')
     lines.append('')
     for i, rows in enumerate(levels):

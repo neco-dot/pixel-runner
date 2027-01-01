@@ -362,6 +362,15 @@ public class PlayerController : MonoBehaviour
     void OnTriggerEnter2D(Collider2D other)
     {
         if (Dead || IsPuppet) return;
+        bool falling = rb.velocity.y < -0.5f;
+        bool fromAbove = transform.position.y > other.bounds.center.y + 0.02f;
+        // 蹦床：客人端的本地预测角色也立刻弹起；金币/敌人/尖刺等仍由房主权威同步。
+        Trampoline trampoline = other.GetComponent<Trampoline>();
+        if (trampoline != null)
+        {
+            if (falling && fromAbove) trampoline.Bounce(this);
+            return;
+        }
         if (OnlineGuestPrediction) return;
         Checkpoint checkpoint = other.GetComponent<Checkpoint>();
         if (checkpoint != null)
@@ -374,9 +383,6 @@ public class PlayerController : MonoBehaviour
             GameManager.Instance.OnReachGoal(PlayerIndex);
             return;
         }
-        bool falling = rb.velocity.y < -0.5f;
-        bool fromAbove = transform.position.y > other.bounds.center.y + 0.02f;
-
         if (other.GetComponent<LavaTile>() != null)
         {
             GameManager.Instance.OnPlayerDeath(PlayerIndex);

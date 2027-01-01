@@ -142,13 +142,14 @@
           <div class="legend">
             <b>地面 #</b>：实体方块，可站立<br>
             <b>平台 =</b>：单向平台，可从下方跳上去<br>
-            <b>金币 o</b>：可踩、可收集<br>
+            <b>金币 o</b>：收集金币，不会让角色弹起<br>
             <b>尖刺 ^</b>：从上方踩可弹起，侧面致命<br>
             <b>熔岩 L</b>：始终致命（不可踩）<br>
             <b>炮台 T</b>：固定向左发射子弹，本体无碰撞<br>
-            <b>小怪 E</b>：左右巡逻，可从上踩消除<br>
+            <b>小怪 E</b>：左右巡逻，可从上踩消除（不弹起）<br>
             <b>存档点 C</b>：触碰后存档<br>
             <b>木门 F</b>：终点，至少放一个<br>
+            <b>蹦床 B</b>：从上方落到弹垫会高高弹起，可连续弹<br>
             <b>空 .</b>：空气 / 装饰会自动生成
           </div>
         </details>
@@ -167,7 +168,7 @@
       </section>
     </aside>
   </div>
-  <footer>地图字符：# = ^ o F . T L E C　·　导出的 .txt 可直接粘贴进游戏内置的自定义地图界面</footer>
+  <footer>地图字符：# = ^ o F . T L E C B　·　导出的 .txt 可直接粘贴进游戏内置的自定义地图界面</footer>
 </div>
 
 <script>
@@ -176,7 +177,7 @@
 
   const ROWS = 11;
   const MIN_W = 20, MAX_W = 240;
-  const ORDER = ['.', '#', '=', 'o', '^', 'L', 'T', 'E', 'C', 'F'];
+  const ORDER = ['.', '#', '=', 'o', '^', 'L', 'T', 'E', 'C', 'F', 'B'];
   const TILES = {
     '.': { name: '空', key: '' },
     '#': { name: '地面', key: '#' },
@@ -187,7 +188,8 @@
     'T': { name: '炮台', key: 'T' },
     'E': { name: '小怪', key: 'E' },
     'C': { name: '存档点', key: 'C' },
-    'F': { name: '终点木门', key: 'F' }
+    'F': { name: '终点木门', key: 'F' },
+    'B': { name: '蹦床', key: 'B' }
   };
   const palette = document.getElementById('palette');
   const canvas = document.getElementById('map');
@@ -238,6 +240,8 @@
     if (w > 26) { out[9][16] = 'T'; out[9][24] = 'E'; if (out[9][25] === '.') out[9][25] = '.'; }
     if (w > 44) { out[9][36] = 'T'; out[9][40] = 'E'; }
     if (w > 26) out[9][Math.min(20, w - 7)] = 'C';
+    const bcol = Math.min(30, w - 10);
+    if (bcol > 6 && out[9][bcol] === '.') out[9][bcol] = 'B';
     if (w > 12) out[9][w - 6] = 'F';
     // 清理出生点附近（列 2 的落脚和上方空间）。
     if (w > 8) { out[9][2] = '.'; out[8][2] = '.'; out[9][3] = '.'; out[8][3] = '.'; }
@@ -381,6 +385,24 @@
       c.fillStyle = '#5b342d'; c.fillRect(x + s * 0.34, y + s * 0.28, s * 0.32, s * 0.08); c.fillRect(x + s * 0.34, y + s * 0.46, s * 0.32, s * 0.08); c.fillRect(x + s * 0.34, y + s * 0.64, s * 0.32, s * 0.1);
       c.fillStyle = '#ffe15a'; c.fillRect(x + s * 0.64, y + s * 0.50, s * 0.07, s * 0.07);
       c.fillStyle = '#35252f'; c.fillRect(x + s * 0.16, y + s * 0.86, s * 0.68, s * 0.07);
+    } else if (ch === 'B') {
+      // 自绘蹦床：青绿弹垫 + 红色包边 + 金色弹簧 + 深色支脚
+      c.fillStyle = '#ffe15a';
+      for (const sx of [0.22, 0.68]) {
+        const bx = x + sx * s;
+        c.fillRect(bx, y + s * 0.56, s * 0.05, s * 0.055);
+        c.fillRect(bx + s * 0.09, y + s * 0.615, s * 0.05, s * 0.055);
+        c.fillRect(bx, y + s * 0.67, s * 0.05, s * 0.055);
+        c.fillRect(bx + s * 0.09, y + s * 0.725, s * 0.05, s * 0.055);
+      }
+      c.fillStyle = '#222034'; c.fillRect(x + s * 0.12, y + s * 0.82, s * 0.18, s * 0.14); c.fillRect(x + s * 0.70, y + s * 0.82, s * 0.18, s * 0.14);
+      c.fillStyle = '#ffe15a'; c.fillRect(x + s * 0.16, y + s * 0.84, s * 0.07, s * 0.07); c.fillRect(x + s * 0.74, y + s * 0.84, s * 0.07, s * 0.07);
+      c.fillStyle = '#222034'; roundRect(c, x + s * 0.04, y + s * 0.18, s * 0.92, s * 0.36, s * 0.07); c.fill();
+      c.fillStyle = '#e74940'; roundRect(c, x + s * 0.08, y + s * 0.22, s * 0.84, s * 0.26, s * 0.05); c.fill();
+      c.fillStyle = '#39d5c8'; roundRect(c, x + s * 0.12, y + s * 0.25, s * 0.76, s * 0.19, s * 0.04); c.fill();
+      c.fillStyle = '#7cff8a'; c.fillRect(x + s * 0.15, y + s * 0.26, s * 0.70, s * 0.055);
+      c.fillStyle = '#fff'; c.fillRect(x + s * 0.26, y + s * 0.275, s * 0.36, s * 0.035);
+      c.fillStyle = '#ffe15a'; c.fillRect(x + s * 0.42, y + s * 0.35, s * 0.16, s * 0.045);
     }
   }
 
@@ -487,11 +509,12 @@
       btn.type = 'button';
       btn.className = 'tile-btn' + (ch === tool ? ' active' : '');
       btn.dataset.tile = ch;
-      const num = i === 9 ? '0' : String(i + 1);
+      const num = i === 9 ? '0' : (i === 10 ? 'B' : String(i + 1));
       let color = '#cbd5e1';
       if (ch === '#') color = '#d8b088'; else if (ch === '=') color = '#f0c78f'; else if (ch === 'o') color = '#ffe15a';
       else if (ch === '^') color = '#e74940'; else if (ch === 'L') color = '#ff9a3c'; else if (ch === 'T') color = '#8b93b4';
       else if (ch === 'E') color = '#e777a0'; else if (ch === 'C') color = '#7cff8a'; else if (ch === 'F') color = '#b97d4d';
+      else if (ch === 'B') color = '#39d5c8';
       btn.innerHTML = '<span class="num">' + num + '</span><span class="icon" style="background:' + color + '">' + (ch === '.' ? '·' : ch) + '</span><span>' + TILES[ch].name + '</span>';
       btn.addEventListener('click', () => selectTile(ch));
       palette.appendChild(btn);
@@ -605,6 +628,7 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.key.toLowerCase() === 'b') { selectTile('B'); return; }
     if (e.key >= '0' && e.key <= '9') {
       const idx = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
       if (ORDER[idx]) selectTile(ORDER[idx]);

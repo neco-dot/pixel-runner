@@ -52,6 +52,7 @@ GENERATED = [
     ('checkpoint_off', 18.0, 0.5, 0.0),
     ('checkpoint_on', 18.0, 0.5, 0.0),
     ('marker_lock', 18.0, 0.5, 0.5),
+    ('trampoline', 18.0, 0.5, 0.5),
 ]
 
 # 天空瓦片：作为 24×24 独立 PNG 放进 Resources，由 BackgroundGenerator.cs 运行时随机拼成宽幅背景
@@ -249,6 +250,36 @@ def make_checkpoint(active):
     return img
 
 
+def make_trampoline():
+    """自绘蹦床像素图：青绿弹垫 + 红色包边 + 金色弹簧 + 深色支脚。"""
+    img = Image.new('RGBA', (18, 18), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    K = (34, 32, 52, 255)
+    Y = (255, 225, 74, 255)
+    T = (57, 213, 200, 255)
+    G = (124, 255, 138, 255)
+    W = (255, 255, 255, 255)
+    R = (231, 73, 64, 255)
+    # 弹垫：深色外框 + 红色包边 + 青绿表面
+    d.rectangle([0, 3, 17, 9], fill=K)
+    d.rectangle([1, 4, 16, 8], fill=R)
+    d.rectangle([2, 5, 15, 8], fill=T)
+    d.rectangle([2, 5, 15, 6], fill=G)
+    d.rectangle([4, 5, 11, 5], fill=W)
+    d.rectangle([7, 7, 10, 7], fill=Y)
+    # 弹簧
+    for sx in (4, 12):
+        d.line([(sx, 10), (sx + 2, 11), (sx, 12), (sx + 2, 13), (sx, 14)], fill=Y, width=1)
+        d.point((sx + 1, 10), fill=K)
+        d.point((sx + 1, 12), fill=K)
+    # 支脚
+    d.rectangle([2, 15, 5, 17], fill=K)
+    d.rectangle([12, 15, 15, 17], fill=K)
+    d.rectangle([3, 15, 4, 16], fill=Y)
+    d.rectangle([13, 15, 14, 16], fill=Y)
+    return img
+
+
 def make_bg(theme):
     cfg = {
         'day': (['bg_0000', 'bg_0001', 'bg_0002', 'bg_0003'],
@@ -395,6 +426,7 @@ def main():
     save_bytes('checkpoint_off', make_checkpoint(False))
     save_bytes('checkpoint_on', make_checkpoint(True))
     save_bytes('marker_lock', make_lock_marker())
+    save_bytes('trampoline', make_trampoline())
     for name, rel in SKY_TILES:
         save_bytes(name, load_src(rel))
     bgs = {}

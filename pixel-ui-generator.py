@@ -237,7 +237,7 @@ def main():
     # ---- 自定义地图导入 / 编辑器入口 ----
     generated['ui_custom_title'] = render_text('自定义地图', (124, 255, 138), stroke=2)
     save_bytes('ui_custom_title', generated['ui_custom_title'])
-    generated['ui_custom_tip'] = render_text('粘贴地图文本：11 行，字符 # = ^ o F . T L E C', WHITE)
+    generated['ui_custom_tip'] = render_text('粘贴地图文本：11 行，字符 # = ^ o F . T L E C B', WHITE)
     save_bytes('ui_custom_tip', generated['ui_custom_tip'])
     generated['ui_custom_help'] = render_text('网页地图编辑器：打开网站右上角「地图编辑器」', (255, 225, 74))
     save_bytes('ui_custom_help', generated['ui_custom_help'])
@@ -255,7 +255,7 @@ def main():
         'empty': '请先粘贴地图文本（11 行）',
         'rows': '地图必须是 11 行（800×450 像素画布）',
         'width': '地图宽度需在 20～240 列之间',
-        'chars': '包含不支持的字符（可用 # = ^ o F . T L E C）',
+        'chars': '包含不支持的字符（可用 # = ^ o F . T L E C B）',
         'goal': '地图里至少要有一个终点木门 F',
         'ground': '地图里至少要有一段地面 #',
     }
