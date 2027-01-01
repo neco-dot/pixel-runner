@@ -403,25 +403,35 @@ public class PlayerController : MonoBehaviour
         }
         if (OnlineGuestPrediction)
         {
-            // 客人端的本地预测角色也瞬间响应障碍弹跳和致命碰撞；金币/过关/最终生死仍以房主为准。
-            if (falling && fromAbove)
+            // 客人端的本地预测角色：金币/小怪弹起、尖刺/熔岩致命；金币计数与最终生死以房主为准。
+            if (other.GetComponent<Collectible>() != null)
             {
-                if (other.GetComponent<LavaTile>() != null)
-                {
-                    BounceFrom(12.5f);
-                    return;
-                }
-                if (other.GetComponent<Hazard>() != null)
-                {
-                    PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                    if (enemy != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
-                    BounceFrom(12.5f);
-                    return;
-                }
+                if (falling && fromAbove) BounceFrom(11.5f);
+                // 客人本地即时计金币（房主快照只做兜底），否则本地预测角色会“吃不到金币”。
+                GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
+                return;
             }
-            else if (other.GetComponent<LavaTile>() != null || other.GetComponent<Hazard>() != null)
+            if (other.GetComponent<LavaTile>() != null)
             {
+                if (falling && fromAbove)
+                {
+                    BounceFrom(12.5f);
+                    return;
+                }
                 KillPredicted();
+                return;
+            }
+            if (other.GetComponent<Hazard>() != null)
+            {
+                if (falling && fromAbove)
+                {
+                    PatrolEnemy enemyStomped = other.GetComponent<PatrolEnemy>();
+                    if (enemyStomped != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
+                    BounceFrom(12.5f);
+                    return;
+                }
+                KillPredicted();
+                return;
             }
             return;
         }
@@ -448,12 +458,14 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<Collectible>() != null)
         {
+            // 金币可以踩：下落踩到会弹起，然后正常收集。
+            if (falling && fromAbove) BounceFrom(11.5f);
             GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
             return;
         }
         if (other.GetComponent<Hazard>() != null)
         {
-            // 从上方踩到小怪/尖刺等危险物 → 弹起；小怪会被消灭；侧面或下方碰到仍失败
+            // 从上方踩到小怪/尖刺等危险物 → 弹起；小怪按作弊选项决定是否消灭；侧面或下方碰到仍失败。
             if (falling && fromAbove)
             {
                 PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();

@@ -958,7 +958,8 @@ public class GameManager : MonoBehaviour
                 players[1].ApplyNetState(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
         }
         coins[0] = Mathf.Max(0, msg.c0);
-        coins[1] = Mathf.Max(0, msg.c1);
+        // 客人端本地预测角色已经即时计数；房主快照只兜底，不允许把本机已吃的金币数回退。
+        coins[1] = Mathf.Max(coins[1], Mathf.Max(0, msg.c1));
         roundWins[0] = Mathf.Max(0, msg.w0);
         roundWins[1] = Mathf.Max(0, msg.w1);
         roundWinner = msg.winner;
@@ -1015,7 +1016,7 @@ public class GameManager : MonoBehaviour
         float now = Time.unscaledTime;
         if (online.Role == OnlineRole.Host && onlineStarted)
         {
-            if (now - onlineSnapshotTimer >= 0.05f)
+            if (now - onlineSnapshotTimer >= 0.033f)
             {
                 onlineSnapshotTimer = now;
                 SendOnlineSnapshot();
@@ -1025,7 +1026,7 @@ public class GameManager : MonoBehaviour
         else if (online.Role == OnlineRole.Guest && onlineStarted)
         {
             TouchControls.Refresh();
-            if (now - onlineInputTimer >= 0.033f)
+            if (now - onlineInputTimer >= 0.02f)
             {
                 onlineInputTimer = now;
                 float h = 0f;
