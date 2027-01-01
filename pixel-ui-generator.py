@@ -170,7 +170,8 @@ def main():
 
     menu_opts = [('ui_menu_1p', '1P 单人闯关'), ('ui_menu_2p', '2P 双人对战'), ('ui_menu_adv', '长图冒险'),
                  ('ui_menu_online', '联机对战'), ('ui_menu_custom', '自定义地图'),
-                 ('ui_menu_keys', '自定义键位'), ('ui_menu_display', '显示设置')]
+                 ('ui_menu_keys', '自定义键位'), ('ui_menu_display', '显示设置'),
+                 ('ui_menu_cheats', '作弊选项')]
     for base, text in menu_opts:
         for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
             img = render_text(text, col)
@@ -299,6 +300,20 @@ def main():
             save_bytes(nm, generated[nm])
     generated['ui_online_backspace'] = render_text('退格', (246, 232, 198))
     save_bytes('ui_online_backspace', generated['ui_online_backspace'])
+
+    # ---- 作弊 / 辅助选项 ----
+    generated['ui_cheat_title'] = render_text('作弊选项', (255, 225, 74), stroke=2)
+    save_bytes('ui_cheat_title', generated['ui_cheat_title'])
+    generated['ui_cheat_tip'] = render_text('上下选择 · Enter 切换 · Esc 返回', WHITE)
+    save_bytes('ui_cheat_tip', generated['ui_cheat_tip'])
+    for nm, text in (('ui_cheat_kill', '踩怪会消灭小怪'), ('ui_cheat_jumps', '无限空中跳'),
+                     ('ui_cheat_hide', '联机隐藏对手'), ('ui_cheat_back', '返回主菜单')):
+        generated[nm] = render_text(text, (246, 232, 198))
+        save_bytes(nm, generated[nm])
+    generated['ui_cheat_on'] = render_text('开', (124, 255, 138))
+    save_bytes('ui_cheat_on', generated['ui_cheat_on'])
+    generated['ui_cheat_off'] = render_text('关', (255, 107, 107))
+    save_bytes('ui_cheat_off', generated['ui_cheat_off'])
 
     # ---- 触屏虚拟按键（WebGL 手机版显示） ----
     for name, label in (('ui_touch_left', '左'), ('ui_touch_right', '右'), ('ui_touch_jump', '跳')):

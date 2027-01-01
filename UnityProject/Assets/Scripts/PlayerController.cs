@@ -19,6 +19,9 @@ public class PlayerController : MonoBehaviour
     float lastGroundContactTime = -1f;
     float remoteHorizontal;
     bool remoteJump;
+    bool predictedDeath;
+    float predictedDeathTime;
+    bool visualsVisible = true;
 
     public int PlayerIndex { get; set; }
     public bool Dead { get; private set; }
@@ -114,8 +117,11 @@ public class PlayerController : MonoBehaviour
             sr.sprite = PixelArt.player_idle;
         }
 
-        if (!OnlineGuestPrediction && transform.position.y < GameManager.Instance.KillY)
-            GameManager.Instance.OnPlayerDeath(PlayerIndex);
+        if (transform.position.y < GameManager.Instance.KillY)
+        {
+            if (OnlineGuestPrediction) KillPredicted();
+            else GameManager.Instance.OnPlayerDeath(PlayerIndex);
+        }
     }
 
     void FixedUpdate()
@@ -153,6 +159,7 @@ public class PlayerController : MonoBehaviour
 
         rb.velocity = new Vector2(h * moveSpeed, rb.velocity.y);
         isGrounded = CheckGrounded();
+        if (Cheats.InfiniteAirJumps) airJumps = maxAirJumps;
 
         if (jumpRequested)
         {
@@ -210,6 +217,15 @@ public class PlayerController : MonoBehaviour
         rb.simulated = false;
     }
 
+    // 联机客人本地预测死亡：先本地停下，等房主快照确认；若房主端并未死亡，则稍后自动恢复到房主位置。
+    public void KillPredicted()
+    {
+        if (Dead) return;
+        Kill();
+        predictedDeath = true;
+        predictedDeathTime = Time.time;
+    }
+
     public void StopForWin()
     {
         Frozen = true;
@@ -230,7 +246,15 @@ public class PlayerController : MonoBehaviour
 
     public void SetLocked(bool locked)
     {
-        if (lockMarker != null) lockMarker.enabled = locked;
+        if (lockMarker != null) lockMarker.enabled = locked && visualsVisible;
+    }
+
+    // 联机手机端隐藏对手等场景：只隐藏外观和锁定标记，物理与判定保持不变。
+    public void SetVisualVisible(bool visible)
+    {
+        visualsVisible = visible;
+        if (sr != null) sr.enabled = visible;
+        if (lockMarker != null) lockMarker.enabled = false;
     }
 
     // 联机：房主为远端客人角色注入输入；客人端只接收位置快照。
@@ -288,11 +312,14 @@ public class PlayerController : MonoBehaviour
         if (!OnlineGuestPrediction) return;
         if (hostDead)
         {
+            predictedDeath = false;
             if (!Dead) Kill();
             return;
         }
         if (Dead)
         {
+            // 本地预测死亡要等房主确认；如果房主一直说活着，0.6 秒后恢复到房主位置。
+            if (predictedDeath && Time.time - predictedDeathTime < 0.6f) return;
             RespawnAt(new Vector3(x, y, 0f));
             return;
         }
@@ -307,7 +334,9 @@ public class PlayerController : MonoBehaviour
         }
         if (Frozen) return;
         Vector2 error = (Vector2)transform.position - new Vector2(x, y);
-        if (error.magnitude > 2.5f)
+        // 不再在奔跑中把预测位置硬拉回房主快照（会造成“走一半退回来”）。
+        // 只有在几乎停住且偏差非常大时才作为异常兜底校正。
+        if (error.magnitude > 8f && Mathf.Abs(rb.velocity.x) < 0.3f)
         {
             transform.position = new Vector3(x, y, 0f);
             if (rb != null) rb.velocity = new Vector2(vx, vy);
@@ -345,6 +374,7 @@ public class PlayerController : MonoBehaviour
     {
         Dead = false;
         Frozen = false;
+        predictedDeath = false;
         jumpRequested = false;
         remoteJump = false;
         isGrounded = true;
@@ -373,7 +403,7 @@ public class PlayerController : MonoBehaviour
         }
         if (OnlineGuestPrediction)
         {
-            // 客人端的本地预测角色也瞬间响应蹦床/障碍/熔岩的踩踏弹跳；死亡、金币和过关仍以房主为准。
+            // 客人端的本地预测角色也瞬间响应障碍弹跳和致命碰撞；金币/过关/最终生死仍以房主为准。
             if (falling && fromAbove)
             {
                 if (other.GetComponent<LavaTile>() != null)
@@ -384,10 +414,14 @@ public class PlayerController : MonoBehaviour
                 if (other.GetComponent<Hazard>() != null)
                 {
                     PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                    if (enemy != null) Destroy(other.gameObject);
+                    if (enemy != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
                     BounceFrom(12.5f);
                     return;
                 }
+            }
+            else if (other.GetComponent<LavaTile>() != null || other.GetComponent<Hazard>() != null)
+            {
+                KillPredicted();
             }
             return;
         }
@@ -423,7 +457,7 @@ public class PlayerController : MonoBehaviour
             if (falling && fromAbove)
             {
                 PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                if (enemy != null) Destroy(other.gameObject);
+                if (enemy != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
                 BounceFrom(12.5f);
                 return;
             }

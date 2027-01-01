@@ -106,7 +106,11 @@ public class Projectile : MonoBehaviour
                 return;
             }
             // 客人端本地预测角色不处理本地子弹的致命命中，死亡/重生以房主快照为准。
-            if (pc.OnlineGuestPrediction) return;
+            if (pc.OnlineGuestPrediction)
+            {
+                pc.KillPredicted();
+                return;
+            }
             GameManager.Instance.OnPlayerDeath(pc.PlayerIndex);
             Destroy(gameObject);
             return;

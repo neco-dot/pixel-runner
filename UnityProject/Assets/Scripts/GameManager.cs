@@ -31,7 +31,7 @@ public class GameManager : MonoBehaviour
     Sprite generatedBg;
     int lastBackgroundLevel = -1;
 
-    enum State { Menu, KeyMenu, DisplayMenu, OnlineLobby, CustomImport, Playing, Paused, Dead, RoundWon, Complete }
+    enum State { Menu, KeyMenu, DisplayMenu, CheatsMenu, OnlineLobby, CustomImport, Playing, Paused, Dead, RoundWon, Complete }
     State state = State.Menu;
     GameMode mode = GameMode.Single;
 
@@ -50,6 +50,7 @@ public class GameManager : MonoBehaviour
     int keyMenuIndex = 0;
     int pauseIndex = 0;
     int displayIndex = 0;
+    int cheatIndex = 0;
     bool capturingKey = false;
     string[] customMap;
     string customText = "";
@@ -71,7 +72,8 @@ public class GameManager : MonoBehaviour
     Rect onlineBackspaceRect;
     readonly Rect[] onlineKeyRects = new Rect[32];
 
-    readonly Rect[] menuRects = new Rect[7];
+    readonly Rect[] menuRects = new Rect[8];
+    readonly Rect[] cheatRects = new Rect[4];
     readonly Rect[] keyRects = new Rect[6];
     readonly Rect[] pauseRects = new Rect[2];
     readonly Rect[] displayRects = new Rect[3];
@@ -356,6 +358,16 @@ public class GameManager : MonoBehaviour
             cameraFollow.transform.position = new Vector3(players[local].transform.position.x, 3.5f, -10f);
         }
         if (cameraFollowP2 != null) cameraFollowP2.target = null;
+        ApplyOnlineVisibility();
+    }
+
+    // 联机手机端默认隐藏对手（可在作弊选项里关闭）；隐藏的只是外观，物理/判定保持不变。
+    void ApplyOnlineVisibility()
+    {
+        if (online == null || !online.IsActive || !onlineStarted) return;
+        int remote = 1 - OnlineLocalIndex;
+        if (players[OnlineLocalIndex] != null) players[OnlineLocalIndex].SetVisualVisible(true);
+        if (players[remote] != null) players[remote].SetVisualVisible(!Cheats.HideOnlineOpponent);
     }
 
     // 背景底图 140 格宽；长图冒险 / 自定义地图加宽时横向拉伸覆盖整张地图，避免天空出现空白边。
@@ -474,6 +486,7 @@ public class GameManager : MonoBehaviour
         if (state == State.Menu) { HandleMenuInput(); return; }
         if (state == State.KeyMenu) { HandleKeyMenuInput(); return; }
         if (state == State.DisplayMenu) { HandleDisplayMenuInput(); return; }
+        if (state == State.CheatsMenu) { HandleCheatMenuInput(); return; }
         if (state == State.OnlineLobby)
         {
             HandleOnlineLobbyInput();
@@ -629,9 +642,9 @@ public class GameManager : MonoBehaviour
     void HandleMenuInput()
     {
         if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
-            menuIndex = (menuIndex + 6) % 7;
+            menuIndex = (menuIndex + 7) % 8;
         if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
-            menuIndex = (menuIndex + 1) % 7;
+            menuIndex = (menuIndex + 1) % 8;
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
             ActivateMenuOption();
     }
@@ -644,7 +657,8 @@ public class GameManager : MonoBehaviour
         else if (menuIndex == 3) { state = State.OnlineLobby; EnterOnlineLobby(); }
         else if (menuIndex == 4) OpenCustomImport();
         else if (menuIndex == 5) { state = State.KeyMenu; keyMenuIndex = 0; capturingKey = false; }
-        else { state = State.DisplayMenu; displayIndex = 0; }
+        else if (menuIndex == 6) { state = State.DisplayMenu; displayIndex = 0; }
+        else { state = State.CheatsMenu; cheatIndex = 0; }
     }
 
     void HandleDisplayMenuInput()
@@ -663,6 +677,23 @@ public class GameManager : MonoBehaviour
         if (displayIndex == 0) DisplaySettings.ToggleFullscreen();
         else if (displayIndex == 1) DisplaySettings.CycleResolution();
         else { state = State.Menu; menuIndex = 6; }
+    }
+
+    void HandleCheatMenuInput()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) { state = State.Menu; menuIndex = 7; return; }
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) cheatIndex = (cheatIndex + 3) % 4;
+        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) cheatIndex = (cheatIndex + 1) % 4;
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            ActivateCheatRow();
+    }
+
+    void ActivateCheatRow()
+    {
+        if (cheatIndex == 0) Cheats.KillEnemiesOnStomp = !Cheats.KillEnemiesOnStomp;
+        else if (cheatIndex == 1) Cheats.InfiniteAirJumps = !Cheats.InfiniteAirJumps;
+        else if (cheatIndex == 2) { Cheats.HideOnlineOpponent = !Cheats.HideOnlineOpponent; ApplyOnlineVisibility(); }
+        else { state = State.Menu; menuIndex = 7; }
     }
 
     void HandleKeyMenuInput()
@@ -999,7 +1030,7 @@ public class GameManager : MonoBehaviour
                 onlineInputTimer = now;
                 float h = 0f;
                 bool jump = false;
-                if (state == State.Playing)
+                if (state == State.Playing && players[1] != null && !players[1].Dead)
                 {
                     if (Input.GetKey(KeyBindings.Get(3))) h -= 1f;
                     if (Input.GetKey(KeyBindings.Get(4))) h += 1f;
@@ -1048,6 +1079,7 @@ public class GameManager : MonoBehaviour
         if (state == State.Menu) { DrawMenu(); return; }
         if (state == State.KeyMenu) { DrawKeyMenu(); return; }
         if (state == State.DisplayMenu) { DrawDisplayMenu(); return; }
+        if (state == State.CheatsMenu) { DrawCheatsMenu(); return; }
         if (state == State.OnlineLobby) { DrawOnlineLobby(); return; }
         if (state == State.CustomImport) { DrawCustomImport(); return; }
         if (state == State.Paused) { DrawPause(); return; }
@@ -1167,38 +1199,51 @@ public class GameManager : MonoBehaviour
     {
         float W = Screen.width, H = Screen.height, cx = W * 0.5f;
         int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
-        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+        bool compact = H < 480f;
+        int titleScale = compact ? 2 : Mathf.Clamp(optScale + 1, 3, 5);
 
-        float panelW = Mathf.Min(W * 0.84f, 760f);
-        float panelH = H * 0.78f;
+        float panelW = Mathf.Min(W * 0.90f, 820f);
+        float panelH = H * (compact ? 0.94f : 0.78f);
         float panelY = (H - panelH) * 0.5f;
 
         GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.58f);
         GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        float y = H * 0.12f;
+        float y = compact ? H * 0.035f : H * 0.12f;
         Texture2D tt = PixelUI.Get("ui_menu_title");
         DrawCentered("ui_menu_title", cx, y, titleScale);
-        y += (tt != null ? tt.height * titleScale : 52f) + 12f;
-        Texture2D st = PixelUI.Get("ui_menu_sub");
-        DrawCentered("ui_menu_sub", cx, y, optScale);
-        y += (st != null ? st.height * optScale : 26f) + Mathf.Max(22f, H * 0.045f);
+        y += (tt != null ? tt.height * titleScale : 52f) + (compact ? Mathf.Max(4f, H * 0.012f) : 12f);
+        if (!compact)
+        {
+            Texture2D st = PixelUI.Get("ui_menu_sub");
+            DrawCentered("ui_menu_sub", cx, y, optScale);
+            y += (st != null ? st.height * optScale : 26f) + Mathf.Max(22f, H * 0.045f);
+        }
+        y += compact ? Mathf.Max(4f, H * 0.018f) : Mathf.Max(4f, H * 0.015f);
 
         string[] baseNames = { "ui_menu_1p", "ui_menu_2p", "ui_menu_adv", "ui_menu_online",
-                               "ui_menu_custom", "ui_menu_keys", "ui_menu_display" };
+                               "ui_menu_custom", "ui_menu_keys", "ui_menu_display", "ui_menu_cheats" };
+        int cols = 2;
+        float rowGap = compact ? Mathf.Max(4f, H * 0.018f) : Mathf.Max(8f, Mathf.Min(14f, H * 0.02f));
+        float colGap = compact ? Mathf.Max(16f, W * 0.04f) : Mathf.Max(32f, W * 0.06f);
+        float colW = Mathf.Min((panelW - 40f - colGap) * 0.5f, 310f);
+        float left = cx - colW - colGap * 0.5f;
+        float itemH = 13f * optScale;
         for (int i = 0; i < baseNames.Length; i++)
         {
             string nm = baseNames[i] + (i == menuIndex ? "_sel" : "");
             Texture2D tex = PixelUI.Get(nm);
             if (tex == null) continue;
             float w = tex.width * optScale, h = tex.height * optScale;
-            float x = cx - w * 0.5f;
-            GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
-            menuRects[i] = new Rect(x - 24f, y - 6f, w + 48f, h + 12f);
-            y += h + 12f;
+            int col = i % cols, row = i / cols;
+            float centerX = left + col * (colW + colGap) + colW * 0.5f;
+            float ry = y + row * (itemH + rowGap) + (itemH - h) * 0.5f;
+            float x = centerX - w * 0.5f;
+            GUI.DrawTexture(new Rect(x, ry, w, h), tex, ScaleMode.StretchToFill, true);
+            menuRects[i] = new Rect(centerX - colW * 0.5f, y + row * (itemH + rowGap) - 3f, colW, itemH + rowGap);
         }
-        DrawCentered("ui_menu_tip", cx, panelY + panelH - 42f, Mathf.Max(2, optScale - 1));
+        DrawCentered("ui_menu_tip", cx, compact ? H - 30f : panelY + panelH - 42f, Mathf.Max(2, optScale - 1));
         if (menuNoticeTimer > 0f && !string.IsNullOrEmpty(menuNotice))
             DrawCentered(menuNotice, cx, H * 0.94f, 2f);
 
@@ -1405,6 +1450,83 @@ public class GameManager : MonoBehaviour
                     displayIndex = i;
                     ev.Use();
                     ActivateDisplayOption();
+                    return;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ cheat options UI
+    void DrawCheatsMenu()
+    {
+        float W = Screen.width, H = Screen.height, cx = W * 0.5f;
+        int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
+        bool compact = H < 480f;
+        int titleScale = compact ? 2 : Mathf.Clamp(optScale + 1, 3, 5);
+        int smallScale = Mathf.Max(2, optScale - 1);
+        int rowScale = compact ? 2 : optScale;
+        float panelW = Mathf.Min(W * 0.90f, 820f);
+        float panelH = H * (compact ? 0.94f : 0.80f);
+        float panelY = (H - panelH) * 0.5f;
+        GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.72f);
+        GUI.DrawTexture(new Rect(0f, 0f, W, H), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.color = new Color(0.08f, 0.10f, 0.16f, 0.96f);
+        GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float y = compact ? H * 0.035f : H * 0.11f;
+        Texture2D title = PixelUI.Get("ui_cheat_title");
+        DrawCentered("ui_cheat_title", cx, y, titleScale);
+        y += (title != null ? title.height * titleScale : 45f) + (compact ? 4f : 10f);
+        Texture2D tip = PixelUI.Get("ui_cheat_tip");
+        DrawCentered("ui_cheat_tip", cx, y, smallScale);
+        y += (tip != null ? tip.height * smallScale : 26f) + (compact ? 8f : 24f);
+
+        string[] labels = { "ui_cheat_kill", "ui_cheat_jumps", "ui_cheat_hide", "ui_cheat_back" };
+        float rowW = Mathf.Min(panelW - 60f, 680f);
+        float rowX = cx - rowW * 0.5f;
+        float rowH = compact ? 34f : Mathf.Max(40f, H * 0.075f);
+        float rowGap = compact ? 4f : 8f;
+        float toggleW = 0f;
+        Texture2D onTex = PixelUI.Get("ui_cheat_on");
+        Texture2D offTex = PixelUI.Get("ui_cheat_off");
+        if (onTex != null) toggleW = onTex.width * rowScale;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            Rect rr = new Rect(rowX, y, rowW, rowH);
+            cheatRects[i] = rr;
+            if (i == cheatIndex)
+            {
+                GUI.color = new Color(1f, 0.85f, 0.30f, 0.22f);
+                GUI.DrawTexture(rr, Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
+            Texture2D lab = PixelUI.Get(labels[i]);
+            if (lab != null)
+                GUI.DrawTexture(new Rect(rowX + 18f, y + (rowH - lab.height * rowScale) * 0.5f, lab.width * rowScale, lab.height * rowScale),
+                                lab, ScaleMode.StretchToFill, true);
+            if (i < 3)
+            {
+                bool on = i == 0 ? Cheats.KillEnemiesOnStomp : (i == 1 ? Cheats.InfiniteAirJumps : Cheats.HideOnlineOpponent);
+                Texture2D tog = on ? onTex : offTex;
+                if (tog != null)
+                    GUI.DrawTexture(new Rect(rowX + rowW - toggleW - 18f, y + (rowH - tog.height * rowScale) * 0.5f, toggleW, tog.height * rowScale),
+                                    tog, ScaleMode.StretchToFill, true);
+            }
+            y += rowH + rowGap;
+        }
+
+        var ev = Event.current;
+        if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (cheatRects[i].Contains(ev.mousePosition))
+                {
+                    cheatIndex = i;
+                    ev.Use();
+                    ActivateCheatRow();
                     return;
                 }
             }

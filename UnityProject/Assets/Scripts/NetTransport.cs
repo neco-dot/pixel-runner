@@ -28,6 +28,20 @@ public static class NetTransport
 
     public static bool Supported { get { return supported; } }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [DllImport("__Internal")] static extern int PRWS_IsMobile();
+    public static bool IsMobile
+    {
+        get
+        {
+            try { return PRWS_IsMobile() != 0; }
+            catch (Exception) { return false; }
+        }
+    }
+#else
+    public static bool IsMobile { get { return false; } }
+#endif
+
     public static void Clear()
     {
         lock (events) events.Clear();

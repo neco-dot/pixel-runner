@@ -61,5 +61,9 @@ mergeInto(LibraryManager.library, {
   // 仅用于本地调试/自动化测试：让页面读取当前联机房间号。
   PRWS_SetRoom: function (roomPtr) {
     window.__prRoom = UTF8ToString(roomPtr);
+  },
+
+  PRWS_IsMobile: function () {
+    return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 1 : 0;
   }
 });
