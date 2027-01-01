@@ -281,7 +281,7 @@ def main():
     for nm, text, col in (
         ('ui_online_code_label', '房间号（把它告诉朋友）：', (255, 225, 74)),
         ('ui_online_join_label', '输入 4 位房间号后按 Enter：', (255, 225, 74)),
-        ('ui_online_input_tip', '房间号只使用大写字母和数字 2-9', WHITE),
+        ('ui_online_input_tip', '点击下方键盘输入房间号（也可直接用键盘）', WHITE),
         ('ui_online_connecting', '正在连接联机服务器…', WHITE),
         ('ui_online_wait', '房间已创建，等待朋友加入…', (255, 225, 74)),
         ('ui_online_ready', '对手已加入，马上开始！', (124, 255, 138)),
@@ -297,6 +297,8 @@ def main():
             nm = base + suffix
             generated[nm] = render_text(text, col)
             save_bytes(nm, generated[nm])
+    generated['ui_online_backspace'] = render_text('退格', (246, 232, 198))
+    save_bytes('ui_online_backspace', generated['ui_online_backspace'])
 
     # ---- 触屏虚拟按键（WebGL 手机版显示） ----
     for name, label in (('ui_touch_left', '左'), ('ui_touch_right', '右'), ('ui_touch_jump', '跳')):

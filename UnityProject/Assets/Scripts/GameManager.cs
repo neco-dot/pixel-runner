@@ -66,6 +66,8 @@ public class GameManager : MonoBehaviour
     float menuNoticeTimer;
     Rect[] onlineRowRects = new Rect[3];
     Rect onlineConnectRect, onlineCancelRect;
+    Rect onlineBackspaceRect;
+    readonly Rect[] onlineKeyRects = new Rect[32];
 
     readonly Rect[] menuRects = new Rect[7];
     readonly Rect[] keyRects = new Rect[6];
@@ -1538,11 +1540,13 @@ public class GameManager : MonoBehaviour
     {
         float W = Screen.width, H = Screen.height, cx = W * 0.5f;
         int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
-        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+        bool compactJoin = onlineJoining && H < 560f;
+        bool tightJoin = onlineJoining && H < 430f;
+        int titleScale = compactJoin ? 2 : Mathf.Clamp(optScale + 1, 3, 5);
         int smallScale = Mathf.Max(2, optScale - 1);
 
         float panelW = Mathf.Min(W * 0.88f, 820f);
-        float panelH = H * 0.84f;
+        float panelH = H * (onlineJoining ? 0.94f : 0.84f);
         float panelY = (H - panelH) * 0.5f;
         GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.78f);
         GUI.DrawTexture(new Rect(0f, 0f, W, H), Texture2D.whiteTexture);
@@ -1551,13 +1555,22 @@ public class GameManager : MonoBehaviour
         GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        float y = H * 0.10f;
+        float y = compactJoin ? H * 0.035f : (onlineJoining ? H * 0.06f : H * 0.10f);
         Texture2D title = PixelUI.Get("ui_online_title");
         DrawCentered("ui_online_title", cx, y, titleScale);
-        y += (title != null ? title.height * titleScale : 60f) + Mathf.Max(8f, H * 0.018f);
-        Texture2D topTip = PixelUI.Get("ui_online_tip");
-        DrawCentered("ui_online_tip", cx, y, 2f);
-        y += (topTip != null ? topTip.height * 2f : 26f) + Mathf.Max(24f, H * 0.06f);
+        y += title != null ? title.height * titleScale : 60f;
+        if (onlineJoining)
+        {
+            // 输入房间号时省略顶部长提示，把纵向空间留给屏幕键盘。
+            y += compactJoin ? Mathf.Max(6f, H * 0.012f) : Mathf.Max(10f, H * 0.02f);
+        }
+        else
+        {
+            y += Mathf.Max(8f, H * 0.018f);
+            Texture2D topTip = PixelUI.Get("ui_online_tip");
+            DrawCentered("ui_online_tip", cx, y, 2f);
+            y += (topTip != null ? topTip.height * 2f : 26f) + Mathf.Max(24f, H * 0.06f);
+        }
 
         // 已连接：显示房间号 / 状态
         if (online != null && online.IsActive)
@@ -1581,34 +1594,103 @@ public class GameManager : MonoBehaviour
         // 输入房间号
         if (onlineJoining)
         {
-            DrawCentered("ui_online_join_label", cx, y, smallScale);
-            Texture2D jt = PixelUI.Get("ui_online_join_label");
-            y += (jt != null ? jt.height * smallScale : 26f) + Mathf.Max(10f, H * 0.02f);
+            if (!tightJoin)
+            {
+                DrawCentered("ui_online_join_label", cx, y, smallScale);
+                Texture2D jt = PixelUI.Get("ui_online_join_label");
+                y += (jt != null ? jt.height * smallScale : 26f) + Mathf.Max(10f, H * 0.02f);
+            }
 
-            float slotH = DrawRoomCodeSlots(onlineCode, cx, y, Mathf.Clamp(Mathf.FloorToInt(W / 220f), 3, 6));
-            y += slotH + Mathf.Max(8f, H * 0.015f);
+            int slotScale = Mathf.Clamp(Mathf.FloorToInt(H / 150f), 2, Mathf.Clamp(Mathf.FloorToInt(W / 220f), 3, 6));
+            float slotH = DrawRoomCodeSlots(onlineCode, cx, y, slotScale);
+            y += slotH + Mathf.Max(6f, H * 0.012f);
             DrawCentered("ui_online_input_tip", cx, y, smallScale);
             Texture2D it = PixelUI.Get("ui_online_input_tip");
-            y += (it != null ? it.height * smallScale : 26f) + Mathf.Max(22f, H * 0.045f);
+            y += (it != null ? it.height * smallScale : 26f) + Mathf.Max(8f, H * 0.018f);
 
+            // 屏幕键盘：32 个合法房间号字符，8 列 × 4 行；手机和电脑都可以直接点。
+            const int cols = 8;
+            string keys = OnlineSession.CodeAlphabet;
+            float keyGap = Mathf.Max(3f, W * 0.006f);
+            float keypadW = Mathf.Min(panelW - 72f, 720f);
+            float keyW = (keypadW - keyGap * (cols - 1)) / cols;
+            float bottomLimit = H - Mathf.Max(12f, H * 0.04f);
+            float footerReserve = Mathf.Max(36f, H * 0.075f);
+            float keypadAreaBottom = bottomLimit - footerReserve;
+            float availH = Mathf.Max(40f, keypadAreaBottom - y - 6f);
+            float keyH = Mathf.Clamp((availH - keyGap * 3f) / 4f, 22f, 58f);
+            float gridX = cx - keypadW * 0.5f;
+            for (int i = 0; i < keys.Length && i < onlineKeyRects.Length; i++)
+            {
+                int row = i / cols, col = i % cols;
+                Rect r = new Rect(gridX + col * (keyW + keyGap), y + row * (keyH + keyGap), keyW, keyH);
+                onlineKeyRects[i] = r;
+                bool full = onlineCode.Length >= 4;
+                GUI.color = full ? new Color(0.16f, 0.18f, 0.25f, 0.55f) : new Color(0.10f, 0.15f, 0.24f, 0.98f);
+                GUI.DrawTexture(r, Texture2D.whiteTexture);
+                GUI.color = full ? new Color(1f, 0.85f, 0.30f, 0.2f) : new Color(1f, 0.85f, 0.30f, 0.55f);
+                GUI.DrawTexture(new Rect(r.x, r.y, r.width, 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(r.x, r.y + r.height - 2f, r.width, 2f), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(r.x, r.y, 2f, r.height), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(r.x + r.width - 2f, r.y, 2f, r.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                char ch = keys[i];
+                Texture2D glyph = PixelUI.Get(char.IsDigit(ch) ? "ui_key_Alpha" + ch : "ui_key_" + ch);
+                if (glyph != null)
+                {
+                    float gs = Mathf.Min((keyW - 10f) / glyph.width, (keyH - 8f) / glyph.height);
+                    float gw = glyph.width * gs, gh = glyph.height * gs;
+                    GUI.color = new Color(1f, 1f, 1f, full ? 0.45f : 1f);
+                    GUI.DrawTexture(new Rect(r.x + (keyW - gw) * 0.5f, r.y + (keyH - gh) * 0.5f, gw, gh), glyph, ScaleMode.StretchToFill, true);
+                    GUI.color = Color.white;
+                }
+            }
+            float afterGrid = y + keyH * 4f + keyGap * 3f + Mathf.Max(6f, H * 0.012f);
             float bs = Mathf.Max(2f, optScale - 1f);
+            Texture2D bt = PixelUI.Get("ui_online_backspace");
             Texture2D ct = PixelUI.Get("ui_online_connect");
             Texture2D xt = PixelUI.Get("ui_online_cancel");
+            float bw = bt != null ? bt.width * bs : 80f;
             float cw = ct != null ? ct.width * bs : 60f;
             float xw = xt != null ? xt.width * bs : 40f;
-            float gap = Mathf.Max(36f, W * 0.035f);
-            float bx = cx - (cw + xw + gap) * 0.5f;
+            float gap = Mathf.Max(22f, W * 0.022f);
+            float totalW = bw + cw + xw + gap * 2f;
+            float actionY = Mathf.Min(afterGrid, bottomLimit - 34f);
+            float bx = cx - totalW * 0.5f;
+            if (bt != null)
+                GUI.DrawTexture(new Rect(bx, actionY, bw, bt.height * bs), bt, ScaleMode.StretchToFill, true);
+            onlineBackspaceRect = new Rect(bx - 14f, actionY - 8f, bw + 28f, 50f);
+            bx += bw + gap;
+            GUI.color = new Color(1f, 1f, 1f, onlineCode.Length == 4 ? 1f : 0.35f);
             if (ct != null)
-                GUI.DrawTexture(new Rect(bx, y, cw, ct.height * bs), ct, ScaleMode.StretchToFill, true);
-            onlineConnectRect = new Rect(bx - 18f, y - 8f, cw + 36f, (ct != null ? ct.height * bs : 30f) + 16f);
-            float x2 = bx + cw + gap;
+                GUI.DrawTexture(new Rect(bx, actionY, cw, ct.height * bs), ct, ScaleMode.StretchToFill, true);
+            GUI.color = Color.white;
+            onlineConnectRect = new Rect(bx - 14f, actionY - 8f, cw + 28f, 50f);
+            bx += cw + gap;
             if (xt != null)
-                GUI.DrawTexture(new Rect(x2, y, xw, xt.height * bs), xt, ScaleMode.StretchToFill, true);
-            onlineCancelRect = new Rect(x2 - 18f, y - 8f, xw + 36f, (xt != null ? xt.height * bs : 30f) + 16f);
+                GUI.DrawTexture(new Rect(bx, actionY, xw, xt.height * bs), xt, ScaleMode.StretchToFill, true);
+            onlineCancelRect = new Rect(bx - 14f, actionY - 8f, xw + 28f, 50f);
 
             var ev = Event.current;
             if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
             {
+                for (int i = 0; i < keys.Length && i < onlineKeyRects.Length; i++)
+                {
+                    if (!onlineKeyRects[i].Contains(ev.mousePosition)) continue;
+                    if (onlineCode.Length < 4)
+                    {
+                        string next = OnlineSession.NormalizeRoomCode(onlineCode + keys[i]);
+                        if (next.Length > onlineCode.Length) onlineCode = next;
+                    }
+                    ev.Use();
+                    return;
+                }
+                if (onlineBackspaceRect.Contains(ev.mousePosition))
+                {
+                    if (onlineCode.Length > 0) onlineCode = onlineCode.Substring(0, onlineCode.Length - 1);
+                    ev.Use();
+                    return;
+                }
                 if (onlineConnectRect.Contains(ev.mousePosition) && onlineCode.Length == 4)
                 {
                     ev.Use();

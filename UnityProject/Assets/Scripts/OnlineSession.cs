@@ -30,7 +30,7 @@ public class OnlineSession : MonoBehaviour
 {
     public const string BrokerUrl = "wss://broker.emqx.io:8084/mqtt";
     const string TopicPrefix = "pixelrunner/v1/";
-    const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    public const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     public OnlineRole Role { get; private set; }
     public string RoomCode { get; private set; }

@@ -327,7 +327,6 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<Collectible>() != null)
         {
-            if (falling && fromAbove) BounceFrom(11.5f);
             GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
             return;
         }
