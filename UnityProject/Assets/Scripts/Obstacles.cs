@@ -20,23 +20,13 @@ public class Turret : MonoBehaviour
 
     void Update()
     {
+        if (GameManager.Instance != null && GameManager.Instance.IsPaused) return;
         if (flashTimer > 0f)
         {
             flashTimer -= Time.deltaTime;
             if (flashTimer <= 0f) sr.sprite = PixelArt.turret_0;
         }
-
-        var gm = GameManager.Instance;
-        if (gm == null || gm.Players == null) return;
-        bool inRange = false;
-        for (int i = 0; i < gm.Players.Length; i++)
-        {
-            PlayerController p = gm.Players[i];
-            if (p == null || p.Dead) continue;
-            float ddx = p.transform.position.x - transform.position.x;
-            if (Mathf.Abs(ddx) <= fireRange && ddx * direction >= 0f) { inRange = true; break; }
-        }
-        if (!inRange) return;
+        if (FindTargetPlayer() < 0) return;
 
         fireTimer -= Time.deltaTime;
         if (fireTimer <= 0f)
@@ -44,6 +34,27 @@ public class Turret : MonoBehaviour
             fireTimer = fireInterval;
             Fire();
         }
+    }
+
+    // 返回射程内、位于射击方向上最近的存活玩家编号（-1 表示没有目标）
+    public int FindTargetPlayer()
+    {
+        var gm = GameManager.Instance;
+        if (gm == null || gm.Players == null) return -1;
+        int best = -1;
+        float bestDist = float.MaxValue;
+        for (int i = 0; i < gm.Players.Length; i++)
+        {
+            PlayerController p = gm.Players[i];
+            if (p == null || p.Dead) continue;
+            float ddx = p.transform.position.x - transform.position.x;
+            if (Mathf.Abs(ddx) <= fireRange && ddx * direction >= 0f && Mathf.Abs(ddx) < bestDist)
+            {
+                bestDist = Mathf.Abs(ddx);
+                best = i;
+            }
+        }
+        return best;
     }
 
     void Fire()

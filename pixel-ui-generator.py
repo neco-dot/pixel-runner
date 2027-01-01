@@ -84,7 +84,7 @@ def load_coin_totals():
     spec = importlib.util.spec_from_file_location('level_generator', os.path.join(ROOT, 'level-generator.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return [sum(row.count('o') for row in lv) for lv in mod.LEVELS]
+    return [sum(row.count('o') for row in lv) for lv in mod.LEVELS], sum(row.count('o') for row in mod.ADVENTURE)
 
 
 def main():
@@ -94,8 +94,9 @@ def main():
         if fn.startswith('ui_') and fn.endswith('.bytes'):
             os.remove(os.path.join(ART_OUT, fn))
 
-    totals = load_coin_totals()
+    totals, adv_total = load_coin_totals()
     print('coin totals per level:', totals)
+    print('adventure coin total:', adv_total)
 
     generated = {}
 
@@ -120,6 +121,20 @@ def main():
                 pimg = render_text('P%d 金币 %d / %d' % (p, n, total), WHITE)
                 generated[pn] = pimg
                 save_bytes(pn, pimg)
+    generated['ui_hud_adventure'] = render_text('长图冒险', WHITE)
+    save_bytes('ui_hud_adventure', generated['ui_hud_adventure'])
+    for n in range(adv_total + 1):
+        nm = 'ui_hud_adv_coins_%d' % n
+        img = render_text('金币 %d / %d' % (n, adv_total), WHITE)
+        generated[nm] = img
+        save_bytes(nm, img)
+    generated['ui_hud_custom'] = render_text('自定义地图', (124, 255, 138))
+    save_bytes('ui_hud_custom', generated['ui_hud_custom'])
+    for n in range(401):
+        nm = 'ui_hud_custom_coins_%d' % n
+        img = render_text('金币 %d' % n, WHITE)
+        generated[nm] = img
+        save_bytes(nm, img)
 
     # ---- 动态操作提示用标签 ----
     for nm, txt in (('ui_hud_move', '移动'), ('ui_hud_jump', '跳跃（可二段跳）')):
@@ -137,6 +152,8 @@ def main():
         'ui_overlay_champion_p2': ('P2 总冠军！', (255, 180, 90)),
         'ui_overlay_draw': ('平局！', (255, 225, 74)),
         'ui_overlay_return_tip': ('按 Enter / 空格 返回主菜单', WHITE),
+        'ui_overlay_adventure_clear': ('冒险通关！', (255, 225, 74)),
+        'ui_overlay_custom_clear': ('自定义地图通关！', (255, 225, 74)),
     }
     for name, (text, fill) in big.items():
         img = render_text(text, fill, stroke=1)
@@ -151,7 +168,9 @@ def main():
     generated['ui_menu_tip'] = render_text('上下键选择 · Enter/空格 确认 · 也可点击', WHITE)
     save_bytes('ui_menu_tip', generated['ui_menu_tip'])
 
-    menu_opts = [('ui_menu_1p', '1P 单人闯关'), ('ui_menu_2p', '2P 双人对战'), ('ui_menu_keys', '自定义键位')]
+    menu_opts = [('ui_menu_1p', '1P 单人闯关'), ('ui_menu_2p', '2P 双人对战'), ('ui_menu_adv', '长图冒险'),
+                 ('ui_menu_online', '联机对战'), ('ui_menu_custom', '自定义地图'),
+                 ('ui_menu_keys', '自定义键位'), ('ui_menu_display', '显示设置')]
     for base, text in menu_opts:
         for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
             img = render_text(text, col)
@@ -181,6 +200,103 @@ def main():
         img = render_text(label, WHITE)
         generated[nm] = img
         save_bytes(nm, img)
+
+    # ---- 暂停菜单 ----
+    generated['ui_pause_title'] = render_text('已暂停', (255, 225, 74), stroke=2)
+    save_bytes('ui_pause_title', generated['ui_pause_title'])
+    generated['ui_pause_tip'] = render_text('Esc 继续 · 上下键选择 · Enter 确认 · 也可点击', WHITE)
+    save_bytes('ui_pause_tip', generated['ui_pause_tip'])
+    for base, text in (('ui_pause_resume', '继续游戏'), ('ui_pause_menu', '回到主菜单')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = base + suffix
+            generated[nm] = render_text(text, col)
+            save_bytes(nm, generated[nm])
+
+    # ---- 显示设置 ----
+    generated['ui_display_title'] = render_text('显示设置', (124, 255, 138), stroke=2)
+    save_bytes('ui_display_title', generated['ui_display_title'])
+    generated['ui_display_tip'] = render_text('上下键选择 · Enter/空格 切换 · Esc 返回', WHITE)
+    save_bytes('ui_display_tip', generated['ui_display_tip'])
+    generated['ui_display_web_tip'] = render_text('网页版请使用右上角「全屏」按钮', (255, 225, 74))
+    save_bytes('ui_display_web_tip', generated['ui_display_web_tip'])
+    for base, text in (('ui_display_full', '窗口模式：全屏'), ('ui_display_window', '窗口模式：窗口')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = base + suffix
+            generated[nm] = render_text(text, col)
+            save_bytes(nm, generated[nm])
+    for idx, res in enumerate(('1920x1080', '1600x900', '1280x720', '960x540')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = 'ui_display_res_%d%s' % (idx, suffix)
+            generated[nm] = render_text('分辨率：' + res, col)
+            save_bytes(nm, generated[nm])
+    for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+        nm = 'ui_display_back' + suffix
+        generated[nm] = render_text('返回主菜单', col)
+        save_bytes(nm, generated[nm])
+
+    # ---- 自定义地图导入 / 编辑器入口 ----
+    generated['ui_custom_title'] = render_text('自定义地图', (124, 255, 138), stroke=2)
+    save_bytes('ui_custom_title', generated['ui_custom_title'])
+    generated['ui_custom_tip'] = render_text('粘贴地图文本：11 行，字符 # = ^ o F . T L E C', WHITE)
+    save_bytes('ui_custom_tip', generated['ui_custom_tip'])
+    generated['ui_custom_help'] = render_text('网页地图编辑器：打开网站右上角「地图编辑器」', (255, 225, 74))
+    save_bytes('ui_custom_help', generated['ui_custom_help'])
+    generated['ui_custom_help2'] = render_text('编辑后复制文本，在这里 Ctrl+V 粘贴；Ctrl+Enter 开始', WHITE)
+    save_bytes('ui_custom_help2', generated['ui_custom_help2'])
+    for base, text in (('ui_custom_start', '开始游戏'), ('ui_custom_copy', '复制地图'),
+                       ('ui_custom_back', '返回主菜单'), ('ui_custom_clear', '清空')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = base + suffix
+            generated[nm] = render_text(text, col)
+            save_bytes(nm, generated[nm])
+    generated['ui_custom_ok'] = render_text('地图已加载，准备开始！', (124, 255, 138))
+    save_bytes('ui_custom_ok', generated['ui_custom_ok'])
+    custom_errors = {
+        'empty': '请先粘贴地图文本（11 行）',
+        'rows': '地图必须是 11 行（800×450 像素画布）',
+        'width': '地图宽度需在 20～240 列之间',
+        'chars': '包含不支持的字符（可用 # = ^ o F . T L E C）',
+        'goal': '地图里至少要有一个终点木门 F',
+        'ground': '地图里至少要有一段地面 #',
+    }
+    for key, text in custom_errors.items():
+        nm = 'ui_custom_err_' + key
+        generated[nm] = render_text(text, (255, 107, 107))
+        save_bytes(nm, generated[nm])
+    generated['ui_custom_copied'] = render_text('地图文本已复制到剪贴板', (124, 255, 138))
+    save_bytes('ui_custom_copied', generated['ui_custom_copied'])
+
+    # ---- 联机对战大厅 ----
+    generated['ui_online_title'] = render_text('联机对战', (124, 255, 138), stroke=2)
+    save_bytes('ui_online_title', generated['ui_online_title'])
+    generated['ui_online_tip'] = render_text('同一房间号即可跨设备联机 · P1: A/D/空格 · P2: 方向键', WHITE)
+    save_bytes('ui_online_tip', generated['ui_online_tip'])
+    for base, text in (('ui_online_host', '创建房间（我做房主）'),
+                       ('ui_online_join', '加入房间（我做客人）'),
+                       ('ui_online_back', '返回主菜单')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = base + suffix
+            generated[nm] = render_text(text, col)
+            save_bytes(nm, generated[nm])
+    for nm, text, col in (
+        ('ui_online_code_label', '房间号（把它告诉朋友）：', (255, 225, 74)),
+        ('ui_online_join_label', '输入 4 位房间号后按 Enter：', (255, 225, 74)),
+        ('ui_online_input_tip', '房间号只使用大写字母和数字 2-9', WHITE),
+        ('ui_online_connecting', '正在连接联机服务器…', WHITE),
+        ('ui_online_wait', '房间已创建，等待朋友加入…', (255, 225, 74)),
+        ('ui_online_ready', '对手已加入，马上开始！', (124, 255, 138)),
+        ('ui_online_wait_host', '已进入房间，等待房主开始…', (255, 225, 74)),
+        ('ui_online_busy', '该房间已有其他玩家，请换个房间号', (255, 107, 107)),
+        ('ui_online_failed', '连接失败：请检查网络后重试', (255, 107, 107)),
+        ('ui_online_left', '对手已断开连接，联机结束', (255, 107, 107)),
+    ):
+        generated[nm] = render_text(text, col)
+        save_bytes(nm, generated[nm])
+    for base, text in (('ui_online_connect', '连接'), ('ui_online_cancel', '取消')):
+        for suffix, col in (('', (246, 232, 198)), ('_sel', (255, 225, 74))):
+            nm = base + suffix
+            generated[nm] = render_text(text, col)
+            save_bytes(nm, generated[nm])
 
     # ---- 触屏虚拟按键（WebGL 手机版显示） ----
     for name, label in (('ui_touch_left', '左'), ('ui_touch_right', '右'), ('ui_touch_jump', '跳')):

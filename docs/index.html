@@ -63,6 +63,7 @@
       border: 3px solid #f6e8c4; border-radius: 2px; padding: 7px 12px;
       font-weight: 700; font-size: 14px; font-family: inherit;
       box-shadow: 2px 2px 0 #111522; touch-action: manipulation;
+      text-decoration: none; display: inline-flex; align-items: center;
     }
     button.ctl:active { transform: translate(2px, 2px); box-shadow: none; }
     #hint {
@@ -90,6 +91,7 @@
       <canvas id="unity-canvas" width="1280" height="720" tabindex="-1"></canvas>
 
       <div class="badge">
+        <a class="ctl" href="editor.html" title="自定义地图编辑器">🗺 地图编辑器</a>
         <button class="ctl" id="btn-fullscreen" type="button" title="全屏">⛶ 全屏</button>
       </div>
       <div id="loading-overlay">

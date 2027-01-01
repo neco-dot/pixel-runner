@@ -13,11 +13,11 @@ OUT_CS = os.path.join(ROOT, 'UnityProject', 'Assets', 'Scripts', 'LevelData.cs')
 OUT_TXT = os.path.join(ROOT, 'level-preview.txt')
 
 HEIGHT = 12
-VALID = set('#=^oF.TLE')
+VALID = set('#=^oF.TLEC')
 
 
 def make_level(width, spikes=(), gaps=(), coins=(), ledges=(), platforms=(),
-               turrets=(), enemies=(), lava_pits=(), flag_col=None):
+               turrets=(), enemies=(), lava_pits=(), flag_col=None, checkpoint_fracs=(0.34, 0.67)):
     rows = [['.'] * width for _ in range(HEIGHT)]
     # 地面：底部两行 (y=0,1 -> rows 11,10)
     for r in (10, 11):
@@ -77,7 +77,34 @@ def make_level(width, spikes=(), gaps=(), coins=(), ledges=(), platforms=(),
 
     if conflicts:
         raise ValueError('placement conflicts: %r' % (conflicts,))
-    return [''.join(r) for r in rows]
+    result = [''.join(r) for r in rows]
+    if checkpoint_fracs:
+        result = add_checkpoints(result, checkpoint_fracs)
+    return result
+
+
+def add_checkpoints(rows, fractions):
+    """在安全空地（脚下是地面、左右无尖刺/障碍/门）自动放置存档点 C，尽量靠近目标比例位置。"""
+    out = [list(r) for r in rows]
+    w = len(out[0])
+    chosen = []
+    for frac in fractions:
+        ideal = int(w * frac)
+        best = None
+        for off in range(w):
+            for c in (ideal + off, ideal - off):
+                if c < 6 or c > w - 6 or c in chosen: continue
+                if c - 1 in chosen or c + 1 in chosen: continue
+                if out[9][c] != '.' or out[8][c] != '.': continue
+                if out[10][c] != '#': continue
+                if out[9][c - 1] in '^TLECF' or out[9][c + 1] in '^TLECF': continue
+                best = c
+                break
+            if best is not None: break
+        if best is not None:
+            out[9][best] = 'C'
+            chosen.append(best)
+    return [''.join(r) for r in out]
 
 
 def coins_flat(cols, y=2):
@@ -191,6 +218,37 @@ LEVELS.append(make_level(L6_w,
                          flag_col=105))
 
 
+def make_adventure():
+    """长地图冒险模式：196 列，6 个存档点，综合全部障碍。"""
+    w = 196
+    spikes = [10, 16, 36, 44, 66, 74, 96, 110, 122, 142, 150, 172, 182]
+    gaps = [(24, 27), (52, 55), (80, 83), (100, 103), (116, 119), (134, 137), (160, 163), (186, 189)]
+    lava_pits = [(52, 55), (100, 103), (134, 137), (186, 189)]
+    ledges = [(30, 32, 1), (70, 72, 1), (90, 92, 2), (126, 128, 1), (152, 154, 2)]
+    platforms = [(58, 4), (59, 4), (60, 4), (84, 4), (85, 4), (104, 4), (105, 4),
+                 (140, 4), (141, 4), (164, 4), (165, 4), (166, 4)]
+    turrets = [34, 62, 88, 112, 144, 170]
+    enemies = [14, 40, 76, 108, 130, 156, 178]
+    rows = make_level(w, spikes=spikes, gaps=gaps, coins=[], ledges=ledges, platforms=platforms,
+                      turrets=turrets, enemies=enemies, lava_pits=lava_pits, flag_col=191,
+                      checkpoint_fracs=(0.15, 0.30, 0.45, 0.60, 0.75, 0.90))
+    out = [list(r) for r in rows]
+    for c in range(4, w - 4, 4):
+        if out[9][c] == '.': out[9][c] = 'o'
+    for (s, e) in gaps:
+        for c in range(s, e):
+            if out[8][c] == '.': out[8][c] = 'o'
+    for (c, y) in platforms:
+        if out[11 - (y + 1)][c] == '.': out[11 - (y + 1)][c] = 'o'
+    for (s, e, h) in ledges:
+        for c in range(s, e):
+            if out[11 - (2 + h)][c] == '.': out[11 - (2 + h)][c] = 'o'
+    return [''.join(r) for r in out]
+
+
+ADVENTURE = make_adventure()
+
+
 def validate(levels):
     errs = []
     for i, rows in enumerate(levels):
@@ -231,6 +289,7 @@ def emit_csharp(levels):
     lines.append('    public const char Turret = \'T\';')
     lines.append('    public const char Lava = \'L\';')
     lines.append('    public const char Enemy = \'E\';')
+    lines.append('    public const char Checkpoint = \'C\';')
     lines.append('    public const char Empty = \'.\';')
     lines.append('')
     for i, rows in enumerate(levels):
@@ -239,6 +298,13 @@ def emit_csharp(levels):
             lines.append('        "%s",' % r)
         lines.append('    };')
         lines.append('')
+    lines.append('    static readonly string[] _adventure = new string[] {')
+    for r in ADVENTURE:
+        lines.append('        "%s",' % r)
+    lines.append('    };')
+    lines.append('')
+    lines.append('    public static readonly string[] AdventureLevel = _adventure;')
+    lines.append('')
     lines.append('    public static readonly string[][] Levels = new string[][] {')
     for i in range(len(levels)):
         lines.append('        _level%d,' % (i + 1))
@@ -253,6 +319,8 @@ def emit_csharp(levels):
 
 def main():
     errs = validate(LEVELS)
+    aerrs = validate([ADVENTURE])
+    if aerrs: errs += ['ADV ' + e for e in aerrs]
     if errs:
         print('ERRORS:', errs)
     else:
@@ -265,6 +333,9 @@ def main():
             for r in rows:
                 f.write(r + '\n')
             f.write('\n')
+        f.write('==== 冒险长图 (width=%d) ====\n' % len(ADVENTURE[0]))
+        for r in ADVENTURE:
+            f.write(r + '\n')
     print('wrote LevelData.cs and level-preview.txt')
 
 

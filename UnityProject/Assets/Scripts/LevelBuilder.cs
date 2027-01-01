@@ -47,6 +47,7 @@ public static class LevelBuilder
                 else if (c == LevelData.Turret) BuildTurret(x, y, parent);
                 else if (c == LevelData.Lava) BuildLava(x, y, parent);
                 else if (c == LevelData.Enemy) BuildEnemy(x, y, parent);
+                else if (c == LevelData.Checkpoint) BuildCheckpoint(x, y, parent);
             }
         }
 
@@ -128,13 +129,27 @@ public static class LevelBuilder
         sr.sprite = PixelArt.turret_0;
         sr.sortingOrder = 2;
 
+        // 按要求：炮台本体不参与碰撞/伤害，只有子弹有威胁；锁定标记由 GameManager 统一显示
+        go.AddComponent<Turret>();
+    }
+
+    static void BuildCheckpoint(int x, int y, Transform parent)
+    {
+        var go = new GameObject("Checkpoint");
+        go.transform.SetParent(parent, false);
+        go.transform.position = new Vector3(x + 0.5f, y, 0f);   // sprite pivot 在底部，站在地面顶
+
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = PixelArt.checkpoint_off;
+        sr.sortingOrder = 1;
+
+        var cp = go.AddComponent<Checkpoint>();
+        cp.Column = x;
+
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
-        col.size = new Vector2(0.5f, 0.6f);
-        col.offset = new Vector2(0f, -0.1f);
-
-        go.AddComponent<Hazard>();
-        go.AddComponent<Turret>();
+        col.size = new Vector2(0.75f, 1.2f);
+        col.offset = new Vector2(0f, 0.6f);
     }
 
     static void BuildLava(int x, int y, Transform parent)

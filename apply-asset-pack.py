@@ -8,7 +8,7 @@
   - 生成预览图 asset-pack-preview.png
 """
 import os, io, shutil, random
-from PIL import Image
+from PIL import Image, ImageDraw
 
 SRC = r'C:\Users\neco_\Doubao\chats\2026-12-31\new-chat\像素素材'
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +49,9 @@ GENERATED = [
     ('lava_1', 18.0, 0.5, 0.5),
     ('lava_2', 18.0, 0.5, 0.5),
     ('lava_3', 18.0, 0.5, 0.5),
+    ('checkpoint_off', 18.0, 0.5, 0.0),
+    ('checkpoint_on', 18.0, 0.5, 0.0),
+    ('marker_lock', 18.0, 0.5, 0.5),
 ]
 
 # 天空瓦片：作为 24×24 独立 PNG 放进 Resources，由 BackgroundGenerator.cs 运行时随机拼成宽幅背景
@@ -197,6 +200,55 @@ def make_lava_frames():
     return frames
 
 
+LOCK_ROWS = [
+    "..KKKKKK..",
+    ".KYYYYYYK.",
+    "KYRRRRRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    "KYRRRRRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    "KYRRWWRRYK",
+    ".KYRRRRYK.",
+    "..KYYYYK..",
+    "...KKKK...",
+]
+
+
+def make_lock_marker():
+    cols = {'K': (34, 32, 52), 'Y': (255, 225, 74), 'R': (231, 73, 64), 'W': (255, 255, 255)}
+    img = Image.new('RGBA', (10, len(LOCK_ROWS)), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(LOCK_ROWS):
+        for x, ch in enumerate(row):
+            if ch in cols: px[x, y] = cols[ch] + (255,)
+    return img
+
+
+def make_checkpoint(active):
+    """存档点旗杆：未激活灰旗，激活后变绿色金纹旗。16x24，pivot 在底部。"""
+    img = Image.new('RGBA', (16, 24), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    dark = (34, 32, 52, 255)
+    pole = (111, 62, 67, 255)
+    light = (246, 232, 198, 255)
+    flag = (124, 255, 138, 255) if active else (200, 205, 215, 255)
+    stripe = (255, 225, 74, 255) if active else (120, 124, 140, 255)
+    d.rectangle([4, 1, 5, 23], fill=dark)
+    d.rectangle([5, 2, 5, 22], fill=pole)
+    d.rectangle([2, 22, 9, 23], fill=dark)
+    d.rectangle([3, 21, 8, 21], fill=light)
+    d.rectangle([6, 3, 13, 10], fill=dark)
+    d.rectangle([7, 4, 12, 9], fill=flag)
+    d.rectangle([8, 5, 11, 6], fill=stripe)
+    d.rectangle([4, 0, 5, 1], fill=light)
+    return img
+
+
 def make_bg(theme):
     cfg = {
         'day': (['bg_0000', 'bg_0001', 'bg_0002', 'bg_0003'],
@@ -340,6 +392,9 @@ def main():
     save_bytes('projectile', make_projectile())
     for i, img in enumerate(make_lava_frames()):
         save_bytes('lava_%d' % i, img)
+    save_bytes('checkpoint_off', make_checkpoint(False))
+    save_bytes('checkpoint_on', make_checkpoint(True))
+    save_bytes('marker_lock', make_lock_marker())
     for name, rel in SKY_TILES:
         save_bytes(name, load_src(rel))
     bgs = {}

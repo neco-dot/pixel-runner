@@ -31,6 +31,9 @@ public static class PixelArt
     static Sprite _lava_1;
     static Sprite _lava_2;
     static Sprite _lava_3;
+    static Sprite _checkpoint_off;
+    static Sprite _checkpoint_on;
+    static Sprite _marker_lock;
     static Sprite _sky_day_base_0;
     static Sprite _sky_day_base_1;
     static Sprite _sky_day_base_2;
@@ -94,6 +97,9 @@ public static class PixelArt
     public static Sprite lava_1 { get { return LoadOnce(ref _lava_1, "lava_1", 18f, new Vector2(0.5f, 0.5f)); } }
     public static Sprite lava_2 { get { return LoadOnce(ref _lava_2, "lava_2", 18f, new Vector2(0.5f, 0.5f)); } }
     public static Sprite lava_3 { get { return LoadOnce(ref _lava_3, "lava_3", 18f, new Vector2(0.5f, 0.5f)); } }
+    public static Sprite checkpoint_off { get { return LoadOnce(ref _checkpoint_off, "checkpoint_off", 18f, new Vector2(0.5f, 0f)); } }
+    public static Sprite checkpoint_on { get { return LoadOnce(ref _checkpoint_on, "checkpoint_on", 18f, new Vector2(0.5f, 0f)); } }
+    public static Sprite marker_lock { get { return LoadOnce(ref _marker_lock, "marker_lock", 18f, new Vector2(0.5f, 0.5f)); } }
     public static Sprite sky_day_base_0 { get { return LoadOnce(ref _sky_day_base_0, "sky_day_base_0", 24f, new Vector2(0.5f, 0.5f)); } }
     public static Sprite sky_day_base_1 { get { return LoadOnce(ref _sky_day_base_1, "sky_day_base_1", 24f, new Vector2(0.5f, 0.5f)); } }
     public static Sprite sky_day_base_2 { get { return LoadOnce(ref _sky_day_base_2, "sky_day_base_2", 24f, new Vector2(0.5f, 0.5f)); } }

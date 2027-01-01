@@ -1,6 +1,8 @@
+using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
-public enum GameMode { Single, TwoPlayer }
+public enum GameMode { Single, TwoPlayer, Adventure, Custom }
 
 public class GameManager : MonoBehaviour
 {
@@ -12,6 +14,7 @@ public class GameManager : MonoBehaviour
     public float KillY { get { return -5f; } }
     public PlayerController[] Players { get; private set; } = new PlayerController[2];
     public PlayerController Player { get { return players[0]; } }
+    public bool IsPaused { get { return state == State.Paused; } }
 
     PlayerController[] players = new PlayerController[2];
     CameraFollow cameraFollow;
@@ -19,27 +22,52 @@ public class GameManager : MonoBehaviour
     Camera cam;
     Camera camP2;
     GameObject levelRoot;
+    Checkpoint[] checkpoints;
+    Turret[] turrets;
     SpriteRenderer backgroundRenderer;
     Sprite generatedBg;
     int lastBackgroundLevel = -1;
 
-    enum State { Menu, KeyMenu, Playing, Dead, RoundWon, Complete }
+    enum State { Menu, KeyMenu, DisplayMenu, OnlineLobby, CustomImport, Playing, Paused, Dead, RoundWon, Complete }
     State state = State.Menu;
     GameMode mode = GameMode.Single;
 
     int[] coins = new int[2];
     int[] roundWins = new int[2];
     float[] respawnTimers = new float[2];
+    readonly int[] checkpointCols = new int[] { -1, -1 };
+    readonly float[] headBounceCooldown = new float[2];
     int roundWinner = -1;
     float timer;
     float completeCooldown;
 
     int menuIndex = 0;
     int keyMenuIndex = 0;
+    int pauseIndex = 0;
+    int displayIndex = 0;
     bool capturingKey = false;
+    string[] customMap;
+    string customText = "";
+    string customError;
+    string customStatus;
+    Rect customStartRect, customCopyRect, customBackRect, customClearRect;
+    OnlineSession online;
+    bool onlineStarted;
+    bool onlineJoining;
+    string onlineCode = "";
+    string peerRoomCode = "";
+    int onlineIndex = 0;
+    float onlineSnapshotTimer;
+    float onlineInputTimer;
+    string menuNotice;
+    float menuNoticeTimer;
+    Rect[] onlineRowRects = new Rect[3];
+    Rect onlineConnectRect, onlineCancelRect;
 
-    readonly Rect[] menuRects = new Rect[3];
+    readonly Rect[] menuRects = new Rect[7];
     readonly Rect[] keyRects = new Rect[6];
+    readonly Rect[] pauseRects = new Rect[2];
+    readonly Rect[] displayRects = new Rect[3];
     Rect keyResetRect;
     Rect keyBackRect;
 
@@ -54,9 +82,45 @@ public class GameManager : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+        DisplaySettings.Apply();
         SetupCamera();
         SetupBackground();
+        online = gameObject.AddComponent<OnlineSession>();
+        online.OnMessage += OnOnlineMessage;
         EnterMenu();
+        StartCustomFromUrlIfPresent();
+    }
+
+    // 地图编辑器「在网页版试玩」会把地图文本以 base64url 放在 ?map= 中。
+    // 只有校验通过才会直接进入自定义地图；否则停在主菜单。
+    void StartCustomFromUrlIfPresent()
+    {
+        string url = Application.absoluteURL;
+        if (string.IsNullOrEmpty(url)) return;
+        int q = url.IndexOf("?map=", System.StringComparison.Ordinal);
+        if (q < 0) return;
+        string val = url.Substring(q + 5);
+        int amp = val.IndexOf('&');
+        if (amp >= 0) val = val.Substring(0, amp);
+        int hash = val.IndexOf('#');
+        if (hash >= 0) val = val.Substring(0, hash);
+        try
+        {
+            val = val.Replace('-', '+').Replace('_', '/');
+            while (val.Length % 4 != 0) val += "=";
+            string text = Encoding.UTF8.GetString(System.Convert.FromBase64String(val));
+            string[] parsed;
+            string err;
+            if (TryParseCustomMap(text, out parsed, out err))
+            {
+                customText = text;
+                customMap = parsed;
+                PlayerPrefs.SetString("pr_custom_text", text);
+                PlayerPrefs.Save();
+                StartGame(GameMode.Custom);
+            }
+        }
+        catch (System.Exception) { }
     }
 
     // ------------------------------------------------------------------ camera / background
@@ -132,13 +196,24 @@ public class GameManager : MonoBehaviour
     // ------------------------------------------------------------------ menu / game flow
     void EnterMenu()
     {
+        Time.timeScale = 1f;
+        if (online != null && online.IsActive) online.Leave();
+        onlineStarted = false;
+        onlineJoining = false;
+        onlineCode = "";
+        peerRoomCode = "";
+        onlineIndex = 0;
         if (levelRoot != null) Destroy(levelRoot);
         levelRoot = null;
+        checkpoints = null;
+        turrets = null;
         DestroyPlayers();
         mode = GameMode.Single;
         state = State.Menu;
         menuIndex = 0;
         capturingKey = false;
+        displayIndex = 0;
+        pauseIndex = 0;
         roundWins[0] = roundWins[1] = 0;
         roundWinner = -1;
 
@@ -178,16 +253,25 @@ public class GameManager : MonoBehaviour
     void LoadLevel(int index)
     {
         LevelIndex = index;
+        Time.timeScale = 1f;
         coins[0] = coins[1] = 0;
         roundWinner = -1;
         respawnTimers[0] = respawnTimers[1] = 0f;
+        checkpointCols[0] = checkpointCols[1] = -1;
+        headBounceCooldown[0] = headBounceCooldown[1] = 0f;
         capturingKey = false;
         state = State.Playing;
 
         if (levelRoot != null) Destroy(levelRoot);
         levelRoot = new GameObject("Level");
-        string[] map = LevelData.Levels[index];
+        string[] map;
+        if (mode == GameMode.Adventure) map = LevelData.AdventureLevel;
+        else if (mode == GameMode.Custom && customMap != null) map = customMap;
+        else map = LevelData.Levels[index];
         LevelBuilder.Build(map, levelRoot.transform);
+        checkpoints = levelRoot.GetComponentsInChildren<Checkpoint>();
+        turrets = levelRoot.GetComponentsInChildren<Turret>();
+        FitBackground(map[0].Length);
 
         TotalCoins = 0;
         foreach (string row in map)
@@ -224,7 +308,16 @@ public class GameManager : MonoBehaviour
             camP2.enabled = false;
             cameraFollowP2.target = null;
         }
-        ApplyTheme(index);
+        ApplyTheme(mode == GameMode.Adventure ? 3 : index);
+    }
+
+    // 背景底图 140 格宽；长图冒险 / 自定义地图加宽时横向拉伸覆盖整张地图，避免天空出现空白边。
+    void FitBackground(int mapWidth)
+    {
+        if (backgroundRenderer == null) return;
+        float bgWidth = Mathf.Max(140f, mapWidth + 16f);
+        backgroundRenderer.transform.localScale = new Vector3(bgWidth / 140f, 1f, 1f);
+        backgroundRenderer.transform.position = new Vector3(bgWidth * 0.5f - 8f, 5f, 0f);
     }
 
     void SpawnPlayer(int index, float x, float y)
@@ -252,8 +345,9 @@ public class GameManager : MonoBehaviour
         if (state != State.Playing || index < 0 || index > 1) return;
         PlayerController p = players[index];
         if (p == null || p.Dead) return;
+        ClearTurretLocks();
         p.Kill();
-        if (mode == GameMode.Single)
+        if (mode != GameMode.TwoPlayer)
         {
             state = State.Dead;
             timer = 1.0f;
@@ -271,13 +365,38 @@ public class GameManager : MonoBehaviour
         Destroy(coin);
     }
 
+    public void OnCheckpoint(int index, Checkpoint cp)
+    {
+        if (state != State.Playing || index < 0 || index > 1 || cp == null) return;
+        if (cp.Column > checkpointCols[index])
+        {
+            checkpointCols[index] = cp.Column;
+            cp.Activate();
+        }
+    }
+
+    Vector3 SpawnPos(int index)
+    {
+        int col = checkpointCols[index];
+        if (col >= 0) return new Vector3(col + 0.5f, 2f, 0f);
+        return new Vector3(index == 0 ? 2f : 2.6f, 2f, 0f);
+    }
+
     public void OnReachGoal(int index)
     {
         if (state != State.Playing || index < 0 || index > 1) return;
+        ClearTurretLocks();
         roundWinner = index;
         var door = Object.FindObjectOfType<GoalDoor>();
         if (door != null) door.Open();
 
+        if (mode == GameMode.Adventure)
+        {
+            players[0].StopForWin();
+            state = State.Complete;
+            completeCooldown = 0.8f;
+            return;
+        }
         if (mode == GameMode.Single)
         {
             players[0].StopForWin();
@@ -304,11 +423,37 @@ public class GameManager : MonoBehaviour
     // ------------------------------------------------------------------ update
     void Update()
     {
+        if (menuNoticeTimer > 0f) menuNoticeTimer -= Time.unscaledDeltaTime;
         if (state == State.Menu) { HandleMenuInput(); return; }
         if (state == State.KeyMenu) { HandleKeyMenuInput(); return; }
+        if (state == State.DisplayMenu) { HandleDisplayMenuInput(); return; }
+        if (state == State.OnlineLobby)
+        {
+            HandleOnlineLobbyInput();
+            if (state == State.OnlineLobby && online != null && online.Role == OnlineRole.Host &&
+                online.BrokerReady && online.PeerReady && !onlineStarted)
+                StartOnlineHost();
+            return;
+        }
+        if (state == State.CustomImport) { HandleCustomImportInput(); return; }
+        if (state == State.Paused) { HandlePauseInput(); return; }
+        if (state == State.RoundWon && online != null && online.IsActive && online.Role == OnlineRole.Guest)
+        {
+            UpdateTurretLocks();
+            return;
+        }
 
         if (state == State.Playing)
         {
+            // 联机客人：本地不推进关卡计时/踩头/复活，只上传按键并显示房主快照。
+            if (online != null && online.IsActive && online.Role == OnlineRole.Guest)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) { PauseGame(); return; }
+                UpdateTurretLocks();
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.Escape)) { PauseGame(); return; }
+            UpdateTurretLocks();
             if (mode == GameMode.TwoPlayer)
             {
                 for (int i = 0; i < 2; i++)
@@ -318,8 +463,22 @@ public class GameManager : MonoBehaviour
                         respawnTimers[i] -= Time.deltaTime;
                         if (respawnTimers[i] <= 0f)
                         {
-                            players[i].RespawnAt(new Vector3(i == 0 ? 2f : 2.6f, 2f, 0f));
+                            players[i].RespawnAt(SpawnPos(i));
                             respawnTimers[i] = 0f;
+                        }
+                    }
+                    // 踩别人的头弹起（可连续踩头升天）
+                    if (headBounceCooldown[i] > 0f) headBounceCooldown[i] -= Time.deltaTime;
+                    PlayerController a = players[i], b = players[1 - i];
+                    if (a != null && b != null && !a.Dead && !b.Dead && !a.Frozen && headBounceCooldown[i] <= 0f &&
+                        a.VerticalVelocity < 0.5f && Mathf.Abs(a.transform.position.x - b.transform.position.x) < 0.48f)
+                    {
+                        float topB = b.transform.position.y + 1.08f;
+                        float feetA = a.transform.position.y;
+                        if (feetA <= topB + 0.06f && feetA >= topB - 0.38f)
+                        {
+                            a.BounceFrom(12.5f);
+                            headBounceCooldown[i] = 0.22f;
                         }
                     }
                 }
@@ -328,7 +487,11 @@ public class GameManager : MonoBehaviour
         else if (state == State.Dead)
         {
             timer -= Time.deltaTime;
-            if (timer <= 0f) LoadLevel(LevelIndex);
+            if (timer <= 0f)
+            {
+                if (players[0] != null) players[0].RespawnAt(SpawnPos(0));
+                state = State.Playing;
+            }
         }
         else if (state == State.RoundWon)
         {
@@ -344,12 +507,63 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    void UpdateTurretLocks()
+    {
+        ClearTurretLocks();
+        if (turrets == null) return;
+        for (int i = 0; i < turrets.Length; i++)
+        {
+            if (turrets[i] == null) continue;
+            int idx = turrets[i].FindTargetPlayer();
+            if (idx >= 0 && idx < players.Length && players[idx] != null && !players[idx].Dead)
+                players[idx].SetLocked(true);
+        }
+    }
+
+    void ClearTurretLocks()
+    {
+        for (int i = 0; i < 2; i++)
+            if (players[i] != null) players[i].SetLocked(false);
+    }
+
+    void PauseGame()
+    {
+        if (state != State.Playing) return;
+        state = State.Paused;
+        pauseIndex = 0;
+        Time.timeScale = 0f;
+        ClearTurretLocks();
+    }
+
+    void ResumeGame()
+    {
+        if (state != State.Paused) return;
+        state = State.Playing;
+        Time.timeScale = 1f;
+    }
+
+    void HandlePauseInput()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape)) { ResumeGame(); return; }
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W) ||
+            Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+            pauseIndex = (pauseIndex + 1) % 2;
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            ActivatePauseOption();
+    }
+
+    void ActivatePauseOption()
+    {
+        if (pauseIndex == 0) ResumeGame();
+        else EnterMenu();
+    }
+
     void HandleMenuInput()
     {
         if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
-            menuIndex = (menuIndex + 2) % 3;
+            menuIndex = (menuIndex + 6) % 7;
         if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
-            menuIndex = (menuIndex + 1) % 3;
+            menuIndex = (menuIndex + 1) % 7;
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
             ActivateMenuOption();
     }
@@ -358,7 +572,29 @@ public class GameManager : MonoBehaviour
     {
         if (menuIndex == 0) StartGame(GameMode.Single);
         else if (menuIndex == 1) StartGame(GameMode.TwoPlayer);
-        else { state = State.KeyMenu; keyMenuIndex = 0; capturingKey = false; }
+        else if (menuIndex == 2) StartGame(GameMode.Adventure);
+        else if (menuIndex == 3) { state = State.OnlineLobby; EnterOnlineLobby(); }
+        else if (menuIndex == 4) OpenCustomImport();
+        else if (menuIndex == 5) { state = State.KeyMenu; keyMenuIndex = 0; capturingKey = false; }
+        else { state = State.DisplayMenu; displayIndex = 0; }
+    }
+
+    void HandleDisplayMenuInput()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) { state = State.Menu; menuIndex = 6; return; }
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
+            displayIndex = (displayIndex + 2) % 3;
+        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+            displayIndex = (displayIndex + 1) % 3;
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            ActivateDisplayOption();
+    }
+
+    void ActivateDisplayOption()
+    {
+        if (displayIndex == 0) DisplaySettings.ToggleFullscreen();
+        else if (displayIndex == 1) DisplaySettings.CycleResolution();
+        else { state = State.Menu; menuIndex = 6; }
     }
 
     void HandleKeyMenuInput()
@@ -386,6 +622,332 @@ public class GameManager : MonoBehaviour
             keyMenuIndex = (keyMenuIndex + 1) % 6;
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
             capturingKey = true;
+    }
+
+    // ------------------------------------------------------------------ custom map import
+    void OpenCustomImport()
+    {
+        state = State.CustomImport;
+        customText = PlayerPrefs.GetString("pr_custom_text", customText);
+        customError = null;
+        customStatus = null;
+    }
+
+    void HandleCustomImportInput()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape)) { EnterMenu(); return; }
+        bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+                    Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+        if (ctrl && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
+            StartCustomFromText();
+    }
+
+    void StartCustomFromText()
+    {
+        string[] parsed;
+        string err;
+        if (!TryParseCustomMap(customText, out parsed, out err))
+        {
+            customError = err;
+            customStatus = null;
+            return;
+        }
+        customMap = parsed;
+        customError = null;
+        customStatus = "ui_custom_ok";
+        PlayerPrefs.SetString("pr_custom_text", customText);
+        PlayerPrefs.Save();
+        StartGame(GameMode.Custom);
+    }
+
+    void CopyCustomMapText()
+    {
+        GUIUtility.systemCopyBuffer = customText;
+        customStatus = "ui_custom_copied";
+        customError = null;
+    }
+
+    static bool IsCustomChar(char c)
+    {
+        return c == LevelData.Ground || c == LevelData.Platform || c == LevelData.Spike ||
+               c == LevelData.Coin || c == LevelData.Flag || c == LevelData.Turret ||
+               c == LevelData.Lava || c == LevelData.Enemy || c == LevelData.Checkpoint ||
+               c == LevelData.Empty;
+    }
+
+    // 地图约定：11 行；至少 20 列、最多 240 列；行尾不足的列自动补空；必须含木门和地面。
+    static bool TryParseCustomMap(string text, out string[] map, out string errorTexture)
+    {
+        map = null;
+        errorTexture = null;
+        if (string.IsNullOrEmpty(text)) { errorTexture = "ui_custom_err_empty"; return false; }
+        string[] raw = text.Replace("\r", "").Split('\n');
+        List<string> rows = new List<string>();
+        foreach (string line in raw)
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length > 0) rows.Add(trimmed);
+        }
+        if (rows.Count == 0) { errorTexture = "ui_custom_err_empty"; return false; }
+        if (rows.Count != 11) { errorTexture = "ui_custom_err_rows"; return false; }
+
+        int width = 0;
+        foreach (string row in rows) if (row.Length > width) width = row.Length;
+        if (width < 20 || width > 240) { errorTexture = "ui_custom_err_width"; return false; }
+
+        bool hasGoal = false, hasGround = false;
+        for (int r = 0; r < rows.Count; r++)
+        {
+            string row = rows[r].PadRight(width, LevelData.Empty);
+            for (int c = 0; c < width; c++)
+            {
+                char ch = row[c];
+                if (!IsCustomChar(ch)) { errorTexture = "ui_custom_err_chars"; return false; }
+                if (ch == LevelData.Flag) hasGoal = true;
+                if (ch == LevelData.Ground) hasGround = true;
+            }
+            rows[r] = row;
+        }
+        if (!hasGround) { errorTexture = "ui_custom_err_ground"; return false; }
+        if (!hasGoal) { errorTexture = "ui_custom_err_goal"; return false; }
+        map = rows.ToArray();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ online lobby / game flow
+    void EnterOnlineLobby()
+    {
+        if (online != null && online.IsActive) online.Leave();
+        onlineStarted = false;
+        onlineJoining = false;
+        onlineIndex = 0;
+        onlineCode = "";
+        peerRoomCode = "";
+        menuNoticeTimer = 0f;
+        menuNotice = null;
+    }
+
+    void HandleOnlineLobbyInput()
+    {
+        if (online != null && online.IsActive)
+        {
+            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace))
+            {
+                online.Leave();
+                EnterMenu();
+            }
+            return;
+        }
+        if (onlineJoining)
+        {
+            onlineCode = OnlineSession.NormalizeRoomCode(onlineCode);
+            if (Input.GetKeyDown(KeyCode.Escape)) { onlineJoining = false; onlineCode = ""; return; }
+            if (Input.GetKeyDown(KeyCode.Backspace) && onlineCode.Length > 0)
+                onlineCode = onlineCode.Substring(0, onlineCode.Length - 1);
+            if (onlineCode.Length < 4)
+            {
+                for (int i = (int)KeyCode.A; i <= (int)KeyCode.Z; i++)
+                {
+                    if (!Input.GetKeyDown((KeyCode)i)) continue;
+                    char ch = (char)('A' + (i - (int)KeyCode.A));
+                    string next = OnlineSession.NormalizeRoomCode(onlineCode + ch);
+                    if (next.Length > onlineCode.Length) onlineCode = next;
+                    i = (int)KeyCode.Z + 1; // 一帧只取一个字符
+                }
+                for (int d = 0; d <= 9 && onlineCode.Length < 4; d++)
+                {
+                    if (!Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha0 + d))) continue;
+                    string next = OnlineSession.NormalizeRoomCode(onlineCode + (char)('0' + d));
+                    if (next.Length > onlineCode.Length) onlineCode = next;
+                    break;
+                }
+            }
+            if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && onlineCode.Length == 4)
+            {
+                onlineJoining = false;
+                onlineStarted = false;
+                peerRoomCode = onlineCode;
+                online.JoinRoom(onlineCode);
+            }
+            return;
+        }
+        if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) { EnterMenu(); return; }
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
+            onlineIndex = (onlineIndex + 2) % 3;
+        if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+            onlineIndex = (onlineIndex + 1) % 3;
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            ActivateOnlineOption();
+    }
+
+    void ActivateOnlineOption()
+    {
+        if (onlineIndex == 0)
+        {
+            if (online == null || online.IsActive) return;
+            string code = OnlineSession.MakeRoomCode();
+            onlineCode = code;
+            peerRoomCode = code;
+            onlineJoining = false;
+            onlineStarted = false;
+            online.HostRoom(code);
+        }
+        else if (onlineIndex == 1)
+        {
+            onlineJoining = true;
+            onlineCode = "";
+        }
+        else EnterMenu();
+    }
+
+    void StartOnlineHost()
+    {
+        if (online == null || online.Role != OnlineRole.Host || !online.PeerReady || onlineStarted) return;
+        onlineStarted = true;
+        online.Started = true;
+        StartGame(GameMode.TwoPlayer);
+        if (players[1] != null) players[1].UseRemoteInput = true;
+        online.SendStart(0);
+    }
+
+    void MarkOnlinePuppets()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            if (players[i] != null)
+            {
+                players[i].SetPuppet(true);
+                players[i].SetLocked(false);
+            }
+        }
+    }
+
+    void OnOnlineMessage(NetMsg msg)
+    {
+        if (msg == null || online == null) return;
+        if (msg.t == "start" && online.Role == OnlineRole.Guest)
+        {
+            if (onlineStarted) return;
+            onlineStarted = true;
+            mode = GameMode.TwoPlayer;
+            roundWins[0] = roundWins[1] = 0;
+            LoadLevel(msg.level);
+            MarkOnlinePuppets();
+            return;
+        }
+        if (!onlineStarted) return;
+        if (msg.t == "input" && online.Role == OnlineRole.Host)
+        {
+            if (state == State.Playing && players[1] != null)
+                players[1].SetRemoteInput(msg.h, msg.j != 0);
+            return;
+        }
+        if (msg.t == "snap" && online.Role == OnlineRole.Guest)
+        {
+            ApplyOnlineSnapshot(msg);
+            return;
+        }
+        if (msg.t == "leave")
+        {
+            OnlinePeerLost();
+        }
+    }
+
+    void ApplyOnlineSnapshot(NetMsg msg)
+    {
+        if (msg.lvl != LevelIndex)
+        {
+            // 房主已经把比赛推进到下一关。重新生成同一张地图，仍然把两个角色当成网络木偶。
+            mode = GameMode.TwoPlayer;
+            LoadLevel(msg.lvl);
+            MarkOnlinePuppets();
+        }
+        if (players[0] != null)
+            players[0].ApplyNetState(msg.x0, msg.y0, msg.vx0, msg.vy0, msg.d0 == 1, msg.f0 == 1);
+        if (players[1] != null)
+            players[1].ApplyNetState(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
+        coins[0] = Mathf.Max(0, msg.c0);
+        coins[1] = Mathf.Max(0, msg.c1);
+        roundWins[0] = Mathf.Max(0, msg.w0);
+        roundWins[1] = Mathf.Max(0, msg.w1);
+        roundWinner = msg.winner;
+        if (msg.st == 1)
+        {
+            if (state != State.RoundWon) state = State.RoundWon;
+        }
+        else if (msg.st == 2)
+        {
+            if (state != State.Complete)
+            {
+                state = State.Complete;
+                completeCooldown = 0.5f;
+            }
+        }
+    }
+
+    void OnlinePeerLost()
+    {
+        if (menuNoticeTimer <= 0f)
+        {
+            menuNotice = "ui_online_left";
+            menuNoticeTimer = 5f;
+        }
+        EnterMenu();
+    }
+
+    void SendOnlineSnapshot()
+    {
+        NetMsg m = new NetMsg();
+        m.lvl = LevelIndex;
+        m.st = state == State.RoundWon ? 1 : (state == State.Complete ? 2 : 0);
+        m.winner = roundWinner;
+        m.w0 = roundWins[0]; m.w1 = roundWins[1];
+        m.c0 = coins[0]; m.c1 = coins[1];
+        if (players[0] != null)
+        {
+            m.x0 = players[0].transform.position.x; m.y0 = players[0].transform.position.y;
+            m.vx0 = players[0].HorizontalVelocity; m.vy0 = players[0].VerticalVelocity;
+            m.d0 = players[0].Dead ? 1 : 0; m.f0 = players[0].Frozen ? 1 : 0;
+        }
+        if (players[1] != null)
+        {
+            m.x1 = players[1].transform.position.x; m.y1 = players[1].transform.position.y;
+            m.vx1 = players[1].HorizontalVelocity; m.vy1 = players[1].VerticalVelocity;
+            m.d1 = players[1].Dead ? 1 : 0; m.f1 = players[1].Frozen ? 1 : 0;
+        }
+        online.SendSnapshot(m);
+    }
+
+    void LateUpdate()
+    {
+        if (online == null || !online.IsActive) return;
+        float now = Time.unscaledTime;
+        if (online.Role == OnlineRole.Host && onlineStarted)
+        {
+            if (now - onlineSnapshotTimer >= 0.05f)
+            {
+                onlineSnapshotTimer = now;
+                SendOnlineSnapshot();
+            }
+            if (online.Started && now - online.LastPeerTime > 12f) OnlinePeerLost();
+        }
+        else if (online.Role == OnlineRole.Guest && onlineStarted)
+        {
+            if (now - onlineInputTimer >= 0.033f)
+            {
+                onlineInputTimer = now;
+                float h = 0f;
+                bool jump = false;
+                if (state == State.Playing)
+                {
+                    if (Input.GetKey(KeyBindings.Get(3))) h -= 1f;
+                    if (Input.GetKey(KeyBindings.Get(4))) h += 1f;
+                    jump = Input.GetKeyDown(KeyBindings.Get(5));
+                }
+                online.SendInput(h, jump);
+            }
+            if (now - online.LastPeerTime > 12f) OnlinePeerLost();
+        }
     }
 
     // ------------------------------------------------------------------ UI drawing helpers
@@ -418,6 +980,10 @@ public class GameManager : MonoBehaviour
     {
         if (state == State.Menu) { DrawMenu(); return; }
         if (state == State.KeyMenu) { DrawKeyMenu(); return; }
+        if (state == State.DisplayMenu) { DrawDisplayMenu(); return; }
+        if (state == State.OnlineLobby) { DrawOnlineLobby(); return; }
+        if (state == State.CustomImport) { DrawCustomImport(); return; }
+        if (state == State.Paused) { DrawPause(); return; }
 
         if (mode == GameMode.TwoPlayer) DrawTwoPlayerHud();
         else DrawSingleHud();
@@ -434,16 +1000,32 @@ public class GameManager : MonoBehaviour
                             roundWins[1] > roundWins[0] ? "ui_overlay_champion_p2" : "ui_overlay_draw";
                 DrawOverlay(nm);
             }
+            else if (mode == GameMode.Adventure) DrawOverlay("ui_overlay_adventure_clear");
+            else if (mode == GameMode.Custom) DrawOverlay("ui_overlay_custom_clear");
             else DrawOverlay("ui_overlay_complete");
             DrawCentered("ui_overlay_return_tip", Screen.width * 0.5f, Screen.height * 0.64f, 2f);
         }
-        TouchControls.DrawOnGUI();
+        if (state == State.Playing) TouchControls.DrawOnGUI();
     }
 
     void DrawSingleHud()
     {
-        DrawTex("ui_hud_level_" + LevelIndex, 16f, 14f, 2f);
-        DrawTex("ui_hud_coins_" + LevelIndex + "_" + Mathf.Min(coins[0], TotalCoins), 16f, 48f, 2f);
+        bool adventure = mode == GameMode.Adventure;
+        if (adventure)
+        {
+            DrawTex("ui_hud_adventure", 16f, 14f, 2f);
+            DrawTex("ui_hud_adv_coins_" + Mathf.Min(coins[0], TotalCoins), 16f, 48f, 2f);
+        }
+        else if (mode == GameMode.Custom)
+        {
+            DrawTex("ui_hud_custom", 16f, 14f, 2f);
+            DrawTex("ui_hud_custom_coins_" + Mathf.Min(coins[0], 400), 16f, 48f, 2f);
+        }
+        else
+        {
+            DrawTex("ui_hud_level_" + LevelIndex, 16f, 14f, 2f);
+            DrawTex("ui_hud_coins_" + LevelIndex + "_" + Mathf.Min(coins[0], TotalCoins), 16f, 48f, 2f);
+        }
         if (TouchControls.Enabled) DrawTex("ui_hud_controls_touch", 16f, 82f, 2f);
         else DrawControlsHint(16f, 82f, 0);
     }
@@ -457,8 +1039,10 @@ public class GameManager : MonoBehaviour
         float half = Screen.width * 0.5f;
         DrawTex("ui_hud_p1_coins_" + LevelIndex + "_" + Mathf.Min(coins[0], TotalCoins), 12f, 44f, 2f);
         DrawTex("ui_hud_p2_coins_" + LevelIndex + "_" + Mathf.Min(coins[1], TotalCoins), half + 12f, 44f, 2f);
-        DrawControlsHint(12f, 78f, 0, half);
-        DrawControlsHint(half + 12f, 78f, 1, half);
+        bool onlineGuest = online != null && online.IsActive && onlineStarted && online.Role == OnlineRole.Guest;
+        bool onlineHost = online != null && online.IsActive && onlineStarted && online.Role == OnlineRole.Host;
+        if (!onlineGuest) DrawControlsHint(12f, 78f, 0, half);
+        if (!onlineHost) DrawControlsHint(half + 12f, 78f, 1, half);
 
         // 分屏中线
         GUI.color = new Color(0.1f, 0.12f, 0.18f, 0.85f);
@@ -522,8 +1106,9 @@ public class GameManager : MonoBehaviour
         DrawCentered("ui_menu_sub", cx, y, optScale);
         y += (st != null ? st.height * optScale : 26f) + Mathf.Max(22f, H * 0.045f);
 
-        string[] baseNames = { "ui_menu_1p", "ui_menu_2p", "ui_menu_keys" };
-        for (int i = 0; i < 3; i++)
+        string[] baseNames = { "ui_menu_1p", "ui_menu_2p", "ui_menu_adv", "ui_menu_online",
+                               "ui_menu_custom", "ui_menu_keys", "ui_menu_display" };
+        for (int i = 0; i < baseNames.Length; i++)
         {
             string nm = baseNames[i] + (i == menuIndex ? "_sel" : "");
             Texture2D tex = PixelUI.Get(nm);
@@ -535,11 +1120,13 @@ public class GameManager : MonoBehaviour
             y += h + 12f;
         }
         DrawCentered("ui_menu_tip", cx, panelY + panelH - 42f, Mathf.Max(2, optScale - 1));
+        if (menuNoticeTimer > 0f && !string.IsNullOrEmpty(menuNotice))
+            DrawCentered(menuNotice, cx, H * 0.94f, 2f);
 
         var ev = Event.current;
         if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < menuRects.Length; i++)
             {
                 if (menuRects[i].Contains(ev.mousePosition))
                 {
@@ -638,6 +1225,379 @@ public class GameManager : MonoBehaviour
             }
             if (keyResetRect.Contains(mp)) { KeyBindings.ResetDefaults(); capturingKey = false; ev.Use(); return; }
             if (keyBackRect.Contains(mp)) { capturingKey = false; ev.Use(); EnterMenu(); return; }
+        }
+    }
+
+    // ------------------------------------------------------------------ pause / display menus
+    void DrawPause()
+    {
+        float W = Screen.width, H = Screen.height, cx = W * 0.5f;
+        int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
+        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+
+        GUI.color = new Color(0.03f, 0.04f, 0.07f, 0.72f);
+        GUI.DrawTexture(new Rect(0f, 0f, W, H), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        float panelW = Mathf.Min(W * 0.78f, 640f);
+        float panelH = H * 0.62f;
+        float panelY = (H - panelH) * 0.5f;
+        GUI.color = new Color(0.09f, 0.11f, 0.17f, 0.96f);
+        GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float y = H * 0.22f;
+        Texture2D tt = PixelUI.Get("ui_pause_title");
+        DrawCentered("ui_pause_title", cx, y, titleScale);
+        y += (tt != null ? tt.height * titleScale : 60f) + Mathf.Max(24f, H * 0.06f);
+
+        for (int i = 0; i < 2; i++)
+        {
+            string nm = (i == 0 ? "ui_pause_resume" : "ui_pause_menu") + (i == pauseIndex ? "_sel" : "");
+            Texture2D tex = PixelUI.Get(nm);
+            if (tex == null) continue;
+            float w = tex.width * optScale, h = tex.height * optScale;
+            float x = cx - w * 0.5f;
+            GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
+            pauseRects[i] = new Rect(x - 40f, y - 8f, w + 80f, h + 16f);
+            y += h + Mathf.Max(16f, H * 0.03f);
+        }
+        DrawCentered("ui_pause_tip", cx, panelY + panelH - 38f, Mathf.Max(2, optScale - 1));
+
+        var ev = Event.current;
+        if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (pauseRects[i].Contains(ev.mousePosition))
+                {
+                    pauseIndex = i;
+                    ev.Use();
+                    ActivatePauseOption();
+                    return;
+                }
+            }
+        }
+    }
+
+    void DrawDisplayMenu()
+    {
+        float W = Screen.width, H = Screen.height, cx = W * 0.5f;
+        int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
+        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+
+        float panelW = Mathf.Min(W * 0.86f, 760f);
+        float panelH = H * 0.72f;
+        float panelY = (H - panelH) * 0.5f;
+        GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.72f);
+        GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float y = H * 0.16f;
+        Texture2D tt = PixelUI.Get("ui_display_title");
+        DrawCentered("ui_display_title", cx, y, titleScale);
+        y += (tt != null ? tt.height * titleScale : 60f) + Mathf.Max(22f, H * 0.05f);
+
+        for (int i = 0; i < 3; i++)
+        {
+            string nm;
+            if (i == 0) nm = DisplaySettings.Fullscreen ? "ui_display_full" : "ui_display_window";
+            else if (i == 1) nm = "ui_display_res_" + DisplaySettings.ResIndex;
+            else nm = "ui_display_back";
+            if (i == displayIndex) nm += "_sel";
+            Texture2D tex = PixelUI.Get(nm);
+            if (tex == null) continue;
+            float w = tex.width * optScale, h = tex.height * optScale;
+            float x = cx - w * 0.5f;
+            GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
+            displayRects[i] = new Rect(x - 36f, y - 8f, w + 72f, h + 16f);
+            y += h + Mathf.Max(14f, H * 0.028f);
+        }
+        if (Application.platform == RuntimePlatform.WebGLPlayer)
+            DrawCentered("ui_display_web_tip", cx, panelY + panelH - 82f, optScale);
+        DrawCentered("ui_display_tip", cx, panelY + panelH - 38f, Mathf.Max(2, optScale - 1));
+
+        var ev = Event.current;
+        if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                if (displayRects[i].Contains(ev.mousePosition))
+                {
+                    displayIndex = i;
+                    ev.Use();
+                    ActivateDisplayOption();
+                    return;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ custom map import UI
+    void DrawCustomImport()
+    {
+        float W = Screen.width, H = Screen.height, cx = W * 0.5f;
+        int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
+        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+        float panelW = Mathf.Min(W * 0.92f, 980f);
+        float panelX = cx - panelW * 0.5f;
+
+        GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.82f);
+        GUI.DrawTexture(new Rect(0f, 0f, W, H), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float y = H * 0.055f;
+        Texture2D tt = PixelUI.Get("ui_custom_title");
+        DrawCentered("ui_custom_title", cx, y, titleScale);
+        y += (tt != null ? tt.height * titleScale : 60f) + Mathf.Max(8f, H * 0.018f);
+        Texture2D tip = PixelUI.Get("ui_custom_tip");
+        DrawCentered("ui_custom_tip", cx, y, Mathf.Max(2, optScale - 1));
+        y += (tip != null ? tip.height * Mathf.Max(2, optScale - 1) : 26f) + 1f;
+        Texture2D help = PixelUI.Get("ui_custom_help");
+        DrawCentered("ui_custom_help", cx, y, Mathf.Max(2, optScale - 1));
+        y += (help != null ? help.height * Mathf.Max(2, optScale - 1) : 26f) + 1f;
+        Texture2D help2 = PixelUI.Get("ui_custom_help2");
+        DrawCentered("ui_custom_help2", cx, y, Mathf.Max(2, optScale - 1));
+        y += (help2 != null ? help2.height * Mathf.Max(2, optScale - 1) : 26f) + Mathf.Max(8f, H * 0.02f);
+
+        float textH = Mathf.Max(140f, H * 0.43f);
+        Rect area = new Rect(panelX + 36f, y, panelW - 72f, textH);
+        GUI.color = new Color(0.02f, 0.03f, 0.05f, 0.95f);
+        GUI.DrawTexture(area, Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        GUIStyle style = new GUIStyle(GUI.skin.textArea);
+        style.fontSize = Mathf.Clamp(Mathf.RoundToInt(H * 0.028f), 13, 24);
+        style.normal.textColor = new Color(0.92f, 0.97f, 0.96f, 1f);
+        style.focused.textColor = new Color(1f, 0.95f, 0.75f, 1f);
+        style.wordWrap = false;
+        style.padding = new RectOffset(12, 12, 10, 10);
+        customText = GUI.TextArea(new Rect(area.x + 4f, area.y + 4f, area.width - 8f, area.height - 8f), customText, style);
+        y += textH + Mathf.Max(6f, H * 0.012f);
+
+        if (!string.IsNullOrEmpty(customError))
+            DrawCentered(customError, cx, y, Mathf.Max(2, optScale - 1));
+        else if (!string.IsNullOrEmpty(customStatus))
+            DrawCentered(customStatus, cx, y, Mathf.Max(2, optScale - 1));
+        y += 30f;
+
+        float btnScale = Mathf.Max(2f, optScale - 1f);
+        string[] names = { "ui_custom_start", "ui_custom_copy", "ui_custom_clear", "ui_custom_back" };
+        float totalW = 0f;
+        float gap = Mathf.Max(18f, W * 0.018f);
+        float[] widths = new float[names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            Texture2D tex = PixelUI.Get(names[i]);
+            widths[i] = tex != null ? tex.width * btnScale : 60f;
+            totalW += widths[i];
+        }
+        totalW += gap * (names.Length - 1);
+        float bx = cx - totalW * 0.5f;
+        float by = Mathf.Min(y + 4f, H - 58f);
+        Rect[] rects = { customStartRect, customCopyRect, customClearRect, customBackRect };
+        for (int i = 0; i < names.Length; i++)
+        {
+            Texture2D tex = PixelUI.Get(names[i]);
+            if (tex != null)
+                GUI.DrawTexture(new Rect(bx, by, widths[i], tex.height * btnScale), tex, ScaleMode.StretchToFill, true);
+            rects[i] = new Rect(bx - 10f, by - 8f, widths[i] + 20f, (tex != null ? tex.height * btnScale : 30f) + 16f);
+            bx += widths[i] + gap;
+        }
+        customStartRect = rects[0];
+        customCopyRect = rects[1];
+        customClearRect = rects[2];
+        customBackRect = rects[3];
+
+        var ev = Event.current;
+        if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
+        {
+            if (customStartRect.Contains(ev.mousePosition)) { ev.Use(); StartCustomFromText(); return; }
+            if (customCopyRect.Contains(ev.mousePosition)) { ev.Use(); CopyCustomMapText(); return; }
+            if (customClearRect.Contains(ev.mousePosition)) { ev.Use(); customText = ""; customError = null; customStatus = null; return; }
+            if (customBackRect.Contains(ev.mousePosition)) { ev.Use(); EnterMenu(); return; }
+        }
+    }
+
+    // ------------------------------------------------------------------ online lobby UI
+    static float DrawRoomCodeSlots(string code, float centerX, float y, float scale)
+    {
+        Texture2D refTex = PixelUI.Get("ui_key_A");
+        float glyphH = refTex != null ? refTex.height * scale : 30f;
+        float slotW = (refTex != null ? refTex.width * scale : 24f) + 20f;
+        float slotH = glyphH + 18f;
+        float gap = 10f;
+        float total = slotW * 4f + gap * 3f;
+        float x = centerX - total * 0.5f;
+        for (int i = 0; i < 4; i++)
+        {
+            GUI.color = new Color(0.02f, 0.03f, 0.05f, 0.95f);
+            GUI.DrawTexture(new Rect(x, y, slotW, slotH), Texture2D.whiteTexture);
+            GUI.color = new Color(1f, 0.85f, 0.30f, 0.35f);
+            GUI.DrawTexture(new Rect(x, y, slotW, 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y + slotH - 2f, slotW, 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y, 2f, slotH), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + slotW - 2f, y, 2f, slotH), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            if (i < code.Length)
+            {
+                char ch = code[i];
+                Texture2D tex = PixelUI.Get(char.IsDigit(ch) ? "ui_key_Alpha" + ch : "ui_key_" + ch);
+                if (tex != null)
+                    GUI.DrawTexture(new Rect(x + (slotW - tex.width * scale) * 0.5f, y + 9f, tex.width * scale, tex.height * scale), tex, ScaleMode.StretchToFill, true);
+            }
+            else
+            {
+                GUI.color = new Color(0.55f, 0.55f, 0.62f, 0.8f);
+                GUI.DrawTexture(new Rect(x + slotW * 0.28f, y + slotH * 0.66f, slotW * 0.44f, 3f), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
+            x += slotW + gap;
+        }
+        return slotH;
+    }
+
+    static float DrawRoomCodeRow(string code, float centerX, float y, float scale)
+    {
+        if (string.IsNullOrEmpty(code)) return 0f;
+        float gap = 6f * scale;
+        float total = 0f;
+        float h = 0f;
+        for (int i = 0; i < code.Length; i++)
+        {
+            string nm = char.IsDigit(code[i]) ? "ui_key_Alpha" + code[i] : "ui_key_" + code[i];
+            Texture2D t = PixelUI.Get(nm);
+            if (t == null) continue;
+            total += t.width * scale;
+            h = Mathf.Max(h, t.height * scale);
+        }
+        total += gap * Mathf.Max(0, code.Length - 1);
+        float x = centerX - total * 0.5f;
+        for (int i = 0; i < code.Length; i++)
+        {
+            string nm = char.IsDigit(code[i]) ? "ui_key_Alpha" + code[i] : "ui_key_" + code[i];
+            Texture2D t = PixelUI.Get(nm);
+            if (t == null) continue;
+            GUI.DrawTexture(new Rect(x, y, t.width * scale, t.height * scale), t, ScaleMode.StretchToFill, true);
+            x += t.width * scale + gap;
+        }
+        return h;
+    }
+
+    void DrawOnlineLobby()
+    {
+        float W = Screen.width, H = Screen.height, cx = W * 0.5f;
+        int optScale = Mathf.Clamp(Mathf.FloorToInt(W / 400f), 2, 4);
+        int titleScale = Mathf.Clamp(optScale + 1, 3, 5);
+        int smallScale = Mathf.Max(2, optScale - 1);
+
+        float panelW = Mathf.Min(W * 0.88f, 820f);
+        float panelH = H * 0.84f;
+        float panelY = (H - panelH) * 0.5f;
+        GUI.color = new Color(0.05f, 0.07f, 0.11f, 0.78f);
+        GUI.DrawTexture(new Rect(0f, 0f, W, H), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUI.color = new Color(0.08f, 0.10f, 0.16f, 0.96f);
+        GUI.DrawTexture(new Rect(cx - panelW * 0.5f, panelY, panelW, panelH), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float y = H * 0.10f;
+        Texture2D title = PixelUI.Get("ui_online_title");
+        DrawCentered("ui_online_title", cx, y, titleScale);
+        y += (title != null ? title.height * titleScale : 60f) + Mathf.Max(8f, H * 0.018f);
+        Texture2D topTip = PixelUI.Get("ui_online_tip");
+        DrawCentered("ui_online_tip", cx, y, 2f);
+        y += (topTip != null ? topTip.height * 2f : 26f) + Mathf.Max(24f, H * 0.06f);
+
+        // 已连接：显示房间号 / 状态
+        if (online != null && online.IsActive)
+        {
+            DrawCentered("ui_online_code_label", cx, y, smallScale);
+            float labelH = PixelUI.Get("ui_online_code_label") != null ? PixelUI.Get("ui_online_code_label").height * smallScale : 26f;
+            y += labelH + Mathf.Max(8f, H * 0.016f);
+            float codeH = DrawRoomCodeRow(onlineCode, cx, y, Mathf.Clamp(Mathf.FloorToInt(W / 260f), 3, 6));
+            y += codeH + Mathf.Max(20f, H * 0.045f);
+
+            string st;
+            if (online.Failed || online.ConnectionLost) st = "ui_online_failed";
+            else if (!online.BrokerReady) st = "ui_online_connecting";
+            else if (online.Role == OnlineRole.Host) st = online.PeerReady ? "ui_online_ready" : "ui_online_wait";
+            else st = "ui_online_wait_host";
+            DrawCentered(st, cx, y, smallScale);
+            DrawCentered("ui_online_tip", cx, H - 58f, 2f);
+            return;
+        }
+
+        // 输入房间号
+        if (onlineJoining)
+        {
+            DrawCentered("ui_online_join_label", cx, y, smallScale);
+            Texture2D jt = PixelUI.Get("ui_online_join_label");
+            y += (jt != null ? jt.height * smallScale : 26f) + Mathf.Max(10f, H * 0.02f);
+
+            float slotH = DrawRoomCodeSlots(onlineCode, cx, y, Mathf.Clamp(Mathf.FloorToInt(W / 220f), 3, 6));
+            y += slotH + Mathf.Max(8f, H * 0.015f);
+            DrawCentered("ui_online_input_tip", cx, y, smallScale);
+            Texture2D it = PixelUI.Get("ui_online_input_tip");
+            y += (it != null ? it.height * smallScale : 26f) + Mathf.Max(22f, H * 0.045f);
+
+            float bs = Mathf.Max(2f, optScale - 1f);
+            Texture2D ct = PixelUI.Get("ui_online_connect");
+            Texture2D xt = PixelUI.Get("ui_online_cancel");
+            float cw = ct != null ? ct.width * bs : 60f;
+            float xw = xt != null ? xt.width * bs : 40f;
+            float gap = Mathf.Max(36f, W * 0.035f);
+            float bx = cx - (cw + xw + gap) * 0.5f;
+            if (ct != null)
+                GUI.DrawTexture(new Rect(bx, y, cw, ct.height * bs), ct, ScaleMode.StretchToFill, true);
+            onlineConnectRect = new Rect(bx - 18f, y - 8f, cw + 36f, (ct != null ? ct.height * bs : 30f) + 16f);
+            float x2 = bx + cw + gap;
+            if (xt != null)
+                GUI.DrawTexture(new Rect(x2, y, xw, xt.height * bs), xt, ScaleMode.StretchToFill, true);
+            onlineCancelRect = new Rect(x2 - 18f, y - 8f, xw + 36f, (xt != null ? xt.height * bs : 30f) + 16f);
+
+            var ev = Event.current;
+            if (ev != null && ev.type == EventType.MouseDown && ev.button == 0)
+            {
+                if (onlineConnectRect.Contains(ev.mousePosition) && onlineCode.Length == 4)
+                {
+                    ev.Use();
+                    onlineJoining = false;
+                    onlineStarted = false;
+                    peerRoomCode = onlineCode;
+                    online.JoinRoom(onlineCode);
+                    return;
+                }
+                if (onlineCancelRect.Contains(ev.mousePosition)) { ev.Use(); onlineJoining = false; onlineCode = ""; return; }
+            }
+            return;
+        }
+
+        // 选择：创建 / 加入 / 返回
+        string[] names = { "ui_online_host", "ui_online_join", "ui_online_back" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            Texture2D tex = PixelUI.Get(names[i] + (i == onlineIndex ? "_sel" : ""));
+            if (tex == null) continue;
+            float w = tex.width * optScale, h = tex.height * optScale;
+            float x = cx - w * 0.5f;
+            GUI.DrawTexture(new Rect(x, y, w, h), tex, ScaleMode.StretchToFill, true);
+            onlineRowRects[i] = new Rect(x - 28f, y - 6f, w + 56f, h + 12f);
+            y += h + Mathf.Max(14f, H * 0.028f);
+        }
+
+        var click = Event.current;
+        if (click != null && click.type == EventType.MouseDown && click.button == 0)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (onlineRowRects[i].Contains(click.mousePosition))
+                {
+                    onlineIndex = i;
+                    click.Use();
+                    ActivateOnlineOption();
+                    return;
+                }
+            }
         }
     }
 }

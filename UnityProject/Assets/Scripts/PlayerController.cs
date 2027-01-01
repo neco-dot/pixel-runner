@@ -9,6 +9,7 @@ public class PlayerController : MonoBehaviour
 
     Rigidbody2D rb;
     SpriteRenderer sr;
+    SpriteRenderer lockMarker;
 
     bool isGrounded;
     int airJumps;
@@ -16,10 +17,16 @@ public class PlayerController : MonoBehaviour
     float animTimer;
     bool animFrame;
     float lastGroundContactTime = -1f;
+    float remoteHorizontal;
+    bool remoteJump;
 
     public int PlayerIndex { get; set; }
     public bool Dead { get; private set; }
     public bool Frozen { get; private set; }
+    public bool UseRemoteInput { get; set; }
+    public bool IsPuppet { get; private set; }
+    public float VerticalVelocity { get { return rb != null ? rb.velocity.y : 0f; } }
+    public float HorizontalVelocity { get { return rb != null ? rb.velocity.x : 0f; } }
 
     void Awake()
     {
@@ -28,6 +35,14 @@ public class PlayerController : MonoBehaviour
         rb.gravityScale = 3.0f;
         rb.freezeRotation = true;
         rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+
+        var mgo = new GameObject("LockMarker");
+        mgo.transform.SetParent(transform, false);
+        mgo.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+        lockMarker = mgo.AddComponent<SpriteRenderer>();
+        lockMarker.sprite = PixelArt.marker_lock;
+        lockMarker.sortingOrder = 12;
+        lockMarker.enabled = false;
     }
 
     void Start()
@@ -40,6 +55,8 @@ public class PlayerController : MonoBehaviour
     void Update()
     {
         if (Dead) return;
+        if (IsPuppet) return;
+        if (GameManager.Instance != null && GameManager.Instance.IsPaused) return;
         if (Frozen)
         {
             sr.sprite = PixelArt.player_idle;
@@ -51,18 +68,29 @@ public class PlayerController : MonoBehaviour
         KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
         KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
         KeyCode kJump = KeyBindings.Get(PlayerIndex * 3 + 2);
-        bool touchHere = PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single;
-        bool jumpDown = Input.GetKeyDown(kJump) || (touchHere && TouchControls.JumpPressed);
-        if (PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single &&
-            Input.GetMouseButtonDown(0) && !TouchControls.PointerOnButton)
-            jumpDown = true;
+        bool touchHere = PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer;
+        bool jumpDown;
+        bool moving;
+        if (UseRemoteInput)
+        {
+            jumpDown = remoteJump;
+            remoteJump = false;
+            moving = Mathf.Abs(remoteHorizontal) > 0.01f;
+        }
+        else
+        {
+            jumpDown = Input.GetKeyDown(kJump) || (touchHere && TouchControls.JumpPressed);
+            if (PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer &&
+                Input.GetMouseButtonDown(0) && !TouchControls.PointerOnButton)
+                jumpDown = true;
+            moving = Input.GetKey(kLeft) || Input.GetKey(kRight) ||
+                     (touchHere && Mathf.Abs(TouchControls.Horizontal) > 0.01f);
+        }
         if (jumpDown)
         {
             jumpRequested = true;
         }
 
-        bool moving = Input.GetKey(kLeft) || Input.GetKey(kRight) ||
-                      (touchHere && Mathf.Abs(TouchControls.Horizontal) > 0.01f);
         if (!isGrounded)
         {
             sr.sprite = PixelArt.player_jump;
@@ -90,6 +118,8 @@ public class PlayerController : MonoBehaviour
     void FixedUpdate()
     {
         if (Dead) return;
+        if (IsPuppet) return;
+        if (GameManager.Instance != null && GameManager.Instance.IsPaused) return;
         if (Frozen)
         {
             rb.velocity = new Vector2(0f, rb.velocity.y);
@@ -97,11 +127,20 @@ public class PlayerController : MonoBehaviour
         }
 
         TouchControls.Refresh();
-        float h = (PlayerIndex == 0 && GameManager.Instance.Mode == GameMode.Single) ? TouchControls.Horizontal : 0f;
-        KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
-        KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
-        if (Input.GetKey(kLeft)) h -= 1f;
-        if (Input.GetKey(kRight)) h += 1f;
+        float h = 0f;
+        if (UseRemoteInput)
+        {
+            h = remoteHorizontal;
+        }
+        else
+        {
+            if (PlayerIndex == 0 && GameManager.Instance.Mode != GameMode.TwoPlayer)
+                h = TouchControls.Horizontal;
+            KeyCode kLeft = KeyBindings.Get(PlayerIndex * 3 + 0);
+            KeyCode kRight = KeyBindings.Get(PlayerIndex * 3 + 1);
+            if (Input.GetKey(kLeft)) h -= 1f;
+            if (Input.GetKey(kRight)) h += 1f;
+        }
         h = Mathf.Clamp(h, -1f, 1f);
         if (h < 0f) sr.flipX = true;
         else if (h > 0f) sr.flipX = false;
@@ -117,6 +156,7 @@ public class PlayerController : MonoBehaviour
                 rb.velocity = new Vector2(h * moveSpeed, jumpForce);
                 airJumps = maxAirJumps;
                 isGrounded = false;
+                lastGroundContactTime = -999f;
             }
             else if (airJumps > 0)
             {
@@ -132,15 +172,15 @@ public class PlayerController : MonoBehaviour
         ContactFilter2D filter = new ContactFilter2D();
         filter.useTriggers = false;          // 忽略尖刺/金币等触发器，只检测地面与平台
         RaycastHit2D[] hits = new RaycastHit2D[8];
-        Vector2 origin = (Vector2)transform.position + new Vector2(0f, 0.1f);
-        int n = Physics2D.Raycast(origin, Vector2.down, filter, hits, 0.7f);
+        Vector2 origin = (Vector2)transform.position + new Vector2(0f, 0.06f);
+        int n = Physics2D.Raycast(origin, Vector2.down, filter, hits, 0.14f);
         for (int i = 0; i < n; i++)
         {
             if (hits[i].collider != null && hits[i].collider.attachedRigidbody != rb)
                 return true;
         }
         // 射线偶尔会被墙边遮挡/漏判时，用物理接触法线兜底：只有朝上的接触才算着地
-        return Time.time - lastGroundContactTime < 0.1f;
+        return Time.time - lastGroundContactTime < 0.08f;
     }
 
     void OnCollisionStay2D(Collision2D col)
@@ -171,6 +211,75 @@ public class PlayerController : MonoBehaviour
         rb.velocity = new Vector2(0f, rb.velocity.y);
     }
 
+    // 踩头 / 踩怪 / 踩碰撞箱弹起：向上弹并刷新空中跳次数
+    public void BounceFrom(float force)
+    {
+        if (Dead || Frozen) return;
+        rb.velocity = new Vector2(rb.velocity.x, force);
+        airJumps = maxAirJumps;
+        isGrounded = false;
+        jumpRequested = false;
+        lastGroundContactTime = -999f;
+    }
+
+    public void SetLocked(bool locked)
+    {
+        if (lockMarker != null) lockMarker.enabled = locked;
+    }
+
+    // 联机：房主为远端客人角色注入输入；客人端只接收位置快照。
+    public void SetRemoteInput(float horizontal, bool jumpDown)
+    {
+        remoteHorizontal = Mathf.Clamp(horizontal, -1f, 1f);
+        if (jumpDown) remoteJump = true;
+    }
+
+    public void SetPuppet(bool puppet)
+    {
+        IsPuppet = puppet;
+        if (rb == null) return;
+        if (puppet)
+        {
+            jumpRequested = false;
+            remoteJump = false;
+            rb.velocity = Vector2.zero;
+            rb.simulated = false;
+            Dead = false;
+            Frozen = false;
+            sr.sprite = PixelArt.player_idle;
+        }
+        else
+        {
+            rb.simulated = true;
+        }
+    }
+
+    public void ApplyNetState(float x, float y, float vx, float vy, bool dead, bool frozen)
+    {
+        if (!IsPuppet) return;
+        float dx = x - transform.position.x;
+        transform.position = new Vector3(x, y, 0f);
+        Dead = dead;
+        Frozen = frozen;
+        if (Mathf.Abs(dx) > 0.01f) sr.flipX = dx < 0f;
+        if (dead) sr.sprite = PixelArt.player_hit;
+        else if (frozen) sr.sprite = PixelArt.player_idle;
+        else if (Mathf.Abs(vy) > 0.6f) sr.sprite = PixelArt.player_jump;
+        else if (Mathf.Abs(vx) > 0.3f) sr.sprite = PixelArt.PlayerRun(((int)(Time.unscaledTime * 10f) & 1) == 0);
+        else sr.sprite = PixelArt.player_idle;
+    }
+
+    void LateUpdate()
+    {
+        if (lockMarker == null) return;
+        if (lockMarker.enabled)
+        {
+            float s = 1f + 0.12f * Mathf.Sin(Time.unscaledTime * 10f);
+            lockMarker.transform.localScale = new Vector3(s, s, 1f);
+        }
+        else lockMarker.transform.localScale = Vector3.one;
+    }
+
     // 2P：倒下 1 秒后回到起点复活
     public void RespawnAt(Vector3 pos)
     {
@@ -191,18 +300,43 @@ public class PlayerController : MonoBehaviour
 
     void OnTriggerEnter2D(Collider2D other)
     {
-        if (Dead) return;
-        if (other.GetComponent<Hazard>() != null)
+        if (Dead || IsPuppet) return;
+        Checkpoint checkpoint = other.GetComponent<Checkpoint>();
+        if (checkpoint != null)
         {
-            GameManager.Instance.OnPlayerDeath(PlayerIndex);
+            GameManager.Instance.OnCheckpoint(PlayerIndex, checkpoint);
+            return;
         }
-        else if (other.GetComponent<Collectible>() != null)
-        {
-            GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
-        }
-        else if (other.GetComponent<GoalTrigger>() != null)
+        if (other.GetComponent<GoalTrigger>() != null)
         {
             GameManager.Instance.OnReachGoal(PlayerIndex);
+            return;
+        }
+        bool falling = rb.velocity.y < -0.5f;
+        bool fromAbove = transform.position.y > other.bounds.center.y + 0.02f;
+
+        if (other.GetComponent<LavaTile>() != null)
+        {
+            GameManager.Instance.OnPlayerDeath(PlayerIndex);
+            return;
+        }
+        if (other.GetComponent<Collectible>() != null)
+        {
+            if (falling && fromAbove) BounceFrom(11.5f);
+            GameManager.Instance.OnCoinCollected(PlayerIndex, other.gameObject);
+            return;
+        }
+        if (other.GetComponent<Hazard>() != null)
+        {
+            // 从上方踩到尖刺 / 小怪等碰撞箱 → 弹起；侧面或下方碰到仍失败
+            if (falling && fromAbove)
+            {
+                BounceFrom(12f);
+                PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
+                if (enemy != null) Destroy(other.gameObject);
+                return;
+            }
+            GameManager.Instance.OnPlayerDeath(PlayerIndex);
         }
     }
 }

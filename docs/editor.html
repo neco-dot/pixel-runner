@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e1320">
+  <title>像素闯关跑酷 · 地图编辑器</title>
+  <style>
+    :root {
+      --ink: #f6e8c4;
+      --dark: #0e1320;
+      --panel: #141d30;
+      --panel2: #1b2740;
+      --line: #3a2b35;
+      --green: #7cffb2;
+      --gold: #ffdf7a;
+      --red: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: radial-gradient(circle at 50% 0%, #1b2740 0%, var(--dark) 58%, #090d16 100%);
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+      padding: 18px 14px 42px;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-bottom: 14px; }
+    h1 {
+      margin: 0; color: var(--green); font-size: clamp(22px, 3.4vw, 38px);
+      letter-spacing: .04em; text-shadow: 3px 3px 0 #222034, -2px -2px 0 #222034, 2px -2px 0 #222034;
+    }
+    .sub { color: var(--gold); font-size: 13px; letter-spacing: .12em; }
+    .grow { flex: 1 1 30px; }
+    a.nav, button {
+      font-family: inherit; font-weight: 800; color: var(--ink); cursor: pointer;
+      background: #222034; border: 3px solid var(--ink); border-radius: 3px;
+      padding: 8px 13px; font-size: 14px; box-shadow: 2px 2px 0 #0b0f19;
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
+    a.nav:hover, button:hover { border-color: var(--gold); color: var(--gold); }
+    button:active, a.nav:active { transform: translate(2px, 2px); box-shadow: none; }
+    button.primary { background: #1c5136; border-color: var(--green); color: #eafff2; }
+    button.danger { border-color: #c96b6b; }
+    button:disabled { opacity: .38; cursor: not-allowed; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 3px solid var(--line); border-radius: 4px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 12px;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .toolbar label { font-size: 13px; color: var(--gold); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+    input[type=number] {
+      width: 78px; font-family: inherit; font-weight: 800; font-size: 14px; text-align: center;
+      color: var(--ink); background: #0d1422; border: 2px solid #6f5a4a; border-radius: 2px; padding: 6px;
+    }
+    #canvas-wrap {
+      width: 100%; max-height: 68vh; overflow: auto; background: #0c1320;
+      border: 2px solid #4c3a45; padding: 8px; overscroll-behavior: contain;
+    }
+    canvas { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; user-select: none; }
+    .hintline { margin-top: 8px; font-size: 12px; line-height: 1.7; color: #c9c0a7; }
+    .palette { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .tile-btn {
+      display: flex; align-items: center; gap: 8px; justify-content: flex-start;
+      padding: 7px 8px; background: #10192a; border: 2px solid #3b3040; box-shadow: none; font-size: 13px;
+    }
+    .tile-btn .icon {
+      width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
+      border: 2px solid #00000066; font-weight: 900; font-size: 16px; flex: 0 0 34px;
+      image-rendering: pixelated; color: #15121f;
+    }
+    .tile-btn .num { color: var(--gold); font-size: 11px; width: 14px; }
+    .tile-btn.active { border-color: var(--gold); background: #2a291c; box-shadow: 0 0 0 2px #ffdf7a55 inset; }
+    .tile-btn.active .num { color: var(--green); }
+    .palette-title, .side-title { font-size: 13px; color: var(--gold); font-weight: 800; letter-spacing: .1em; margin: 0 0 8px; }
+    .side { display: grid; gap: 12px; }
+    .status {
+      min-height: 38px; margin-top: 10px; padding: 8px 10px; background: #0c1320; border: 2px solid #3b3040;
+      font-size: 13px; line-height: 1.5; color: #cfe7d7; white-space: pre-wrap;
+    }
+    .status.err { color: #ffb1b1; border-color: #8d4040; }
+    .status.ok { color: var(--green); border-color: #2f7f53; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .buttons.full button { flex: 1 1 130px; }
+    code { color: var(--gold); font-family: Consolas, monospace; background: #0c1320; padding: 1px 4px; border-radius: 2px; }
+    details { margin-top: 10px; font-size: 12px; line-height: 1.8; color: #c9c0a7; }
+    summary { cursor: pointer; color: var(--gold); font-weight: 700; }
+    #preview { display: block; width: 100%; height: auto; margin-top: 8px; border: 2px solid #3b3040; background: #0c1320; image-rendering: pixelated; }
+    .legend { font-size: 12px; line-height: 1.9; color: #c9c0a7; }
+    .legend b { color: var(--ink); }
+    footer { margin-top: 16px; font-size: 12px; color: #817b6b; text-align: center; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>地图编辑器</h1>
+      <div class="sub">PIXEL RUNNER · CUSTOM MAP</div>
+    </div>
+    <div class="grow"></div>
+    <a class="nav" href="./">▶ 返回游戏</a>
+    <a class="nav" href="https://github.com/neco-dot/pixel-runner" target="_blank" rel="noopener">GitHub</a>
+  </header>
+
+  <div class="layout">
+    <main class="card">
+      <div class="toolbar">
+        <label>宽度（列）
+          <input id="widthInput" type="number" min="20" max="240" step="1" value="64">
+        </label>
+        <button id="btnApplyWidth" type="button">应用宽度</button>
+        <button id="btnUndo" type="button">↶ 撤销</button>
+        <button id="btnRedo" type="button">↷ 重做</button>
+        <button id="btnSample" type="button">示例地图</button>
+        <button id="btnClear" type="button">清空</button>
+        <button id="btnFloor" type="button">底层铺地面</button>
+      </div>
+      <div id="canvas-wrap"><canvas id="map" tabindex="0"></canvas></div>
+      <div class="hintline">
+        左键 / 触摸拖动：绘制当前选中的图块　·　右键拖动：擦除　·　数字键 <code>1</code>～<code>0</code> 切换图块　·　
+        <code>Ctrl+Z</code> 撤销　·　<code>Ctrl+Y</code> 重做。地图固定 11 行（对应 800×450 的游戏画面）。
+      </div>
+      <div id="status" class="status">正在初始化…</div>
+      <div class="buttons full">
+        <button id="btnPlay" class="primary" type="button">▶ 在网页版试玩</button>
+        <button id="btnDownload" type="button">⬇ 导出 .txt</button>
+        <button id="btnCopy" type="button">⧉ 复制文本</button>
+        <button id="btnLink" type="button">🔗 复制分享链接</button>
+      </div>
+    </main>
+
+    <aside class="side">
+      <section class="card">
+        <div class="palette-title">图块（点击选择）</div>
+        <div class="palette" id="palette"></div>
+        <details open>
+          <summary>图块说明</summary>
+          <div class="legend">
+            <b>地面 #</b>：实体方块，可站立<br>
+            <b>平台 =</b>：单向平台，可从下方跳上去<br>
+            <b>金币 o</b>：可踩、可收集<br>
+            <b>尖刺 ^</b>：从上方踩可弹起，侧面致命<br>
+            <b>熔岩 L</b>：始终致命（不可踩）<br>
+            <b>炮台 T</b>：固定向左发射子弹，本体无碰撞<br>
+            <b>小怪 E</b>：左右巡逻，可从上踩消除<br>
+            <b>存档点 C</b>：触碰后存档<br>
+            <b>木门 F</b>：终点，至少放一个<br>
+            <b>空 .</b>：空气 / 装饰会自动生成
+          </div>
+        </details>
+      </section>
+
+      <section class="card">
+        <div class="side-title">导入 / 分享</div>
+        <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
+        <button id="btnImport" type="button" style="width:100%">⬆ 导入 .txt 地图</button>
+        <div class="hintline">也可以在网页版主菜单 →「自定义地图」里粘贴导出的文本。</div>
+      </section>
+
+      <section class="card">
+        <div class="side-title">缩略预览</div>
+        <canvas id="preview" width="320" height="176"></canvas>
+      </section>
+    </aside>
+  </div>
+  <footer>地图字符：# = ^ o F . T L E C　·　导出的 .txt 可直接粘贴进游戏内置的自定义地图界面</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const ROWS = 11;
+  const MIN_W = 20, MAX_W = 240;
+  const ORDER = ['.', '#', '=', 'o', '^', 'L', 'T', 'E', 'C', 'F'];
+  const TILES = {
+    '.': { name: '空', key: '' },
+    '#': { name: '地面', key: '#' },
+    '=': { name: '平台', key: '=' },
+    'o': { name: '金币', key: 'o' },
+    '^': { name: '尖刺', key: '^' },
+    'L': { name: '熔岩', key: 'L' },
+    'T': { name: '炮台', key: 'T' },
+    'E': { name: '小怪', key: 'E' },
+    'C': { name: '存档点', key: 'C' },
+    'F': { name: '终点木门', key: 'F' }
+  };
+  const palette = document.getElementById('palette');
+  const canvas = document.getElementById('map');
+  const ctx = canvas.getContext('2d');
+  const preview = document.getElementById('preview');
+  const pctx = preview.getContext('2d');
+  const statusEl = document.getElementById('status');
+  const widthInput = document.getElementById('widthInput');
+  const wrap = document.getElementById('canvas-wrap');
+
+  let cols = 64;
+  let rows = [];
+  let tool = '#';
+  let painting = 0;        // 1 绘制，2 擦除
+  let lastPaint = null;
+  let hover = null;
+  let undoStack = [];
+  let redoStack = [];
+  let cell = 24;
+
+  function emptyRows(w) {
+    const out = [];
+    for (let r = 0; r < ROWS; r++) out.push(new Array(w).fill('.'));
+    return out;
+  }
+
+  function sampleMap(w) {
+    const out = emptyRows(w);
+    // 底部两层地面，开始区域留空。
+    for (let c = 0; c < w; c++) {
+      out[10][c] = '#';
+    }
+    // 几个断口：低处填熔岩或尖刺。
+    for (let c = Math.floor(w * 0.28); c < Math.floor(w * 0.28) + 3; c++) { out[10][c] = 'L'; }
+    for (let c = Math.floor(w * 0.55); c < Math.floor(w * 0.55) + 3; c++) { out[10][c] = 'L'; }
+    const spikes = [8, 9, 14, 15];
+    for (const c of spikes) if (c < w - 8) out[9][c] = '^';
+    // 平台与上方金币。
+    const plat = [[12, 4, 6], [22, 5, 5], [34, 4, 6], [44, 6, 5]];
+    for (const [x, row, len] of plat) {
+      for (let c = x; c < x + len && c < w - 4; c++) {
+        if (row >= 0 && row < ROWS) out[row][c] = '=';
+        if (row - 2 >= 0 && c % 2 === 0) out[row - 2][c] = 'o';
+      }
+    }
+    // 地面上的金币与障碍。
+    for (let c = 4; c < w - 6; c += 6) if (out[9][c] === '.') out[9][c] = 'o';
+    if (w > 26) { out[9][16] = 'T'; out[9][24] = 'E'; if (out[9][25] === '.') out[9][25] = '.'; }
+    if (w > 44) { out[9][36] = 'T'; out[9][40] = 'E'; }
+    if (w > 26) out[9][Math.min(20, w - 7)] = 'C';
+    if (w > 12) out[9][w - 6] = 'F';
+    // 清理出生点附近（列 2 的落脚和上方空间）。
+    if (w > 8) { out[9][2] = '.'; out[8][2] = '.'; out[9][3] = '.'; out[8][3] = '.'; }
+    return out;
+  }
+
+  function pushUndo() {
+    undoStack.push(rows.map(r => r.join('')));
+    if (undoStack.length > 80) undoStack.shift();
+    redoStack = [];
+    updateUndoButtons();
+  }
+
+  function updateUndoButtons() {
+    document.getElementById('btnUndo').disabled = undoStack.length === 0;
+    document.getElementById('btnRedo').disabled = redoStack.length === 0;
+  }
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function mapText() {
+    return rows.map(r => r.join('')).join('\n');
+  }
+
+  function validate() {
+    if (!rows || rows.length !== ROWS) return '地图必须恰好 11 行。';
+    if (cols < MIN_W || cols > MAX_W) return '宽度需在 ' + MIN_W + '～' + MAX_W + ' 列之间。';
+    let hasGround = false, hasGoal = false;
+    for (let r = 0; r < ROWS; r++) {
+      if (rows[r].length !== cols) return '第 ' + (r + 1) + ' 行的列数与地图宽度不一致。';
+      for (let c = 0; c < cols; c++) {
+        const ch = rows[r][c];
+        if (!(ch in TILES)) return '第 ' + (r + 1) + ' 行第 ' + (c + 1) + ' 列有不支持的字符：' + ch;
+        if (ch === '#') hasGround = true;
+        if (ch === 'F') hasGoal = true;
+      }
+    }
+    if (!hasGround) return '地图里至少要有一段地面 #。';
+    if (!hasGoal) return '地图里至少要有一个终点木门 F。';
+    if (cols > 20 && rows[9][2] !== '.' && rows[9][2] !== 'o') return '提示：出生点在列 2，那里被方块占住了（仍可导出，但建议清空列 2 的上方两格）。';
+    return '';
+  }
+
+  function setRows(newRows, width, keepHistory) {
+    cols = width;
+    rows = newRows;
+    widthInput.value = width;
+    cell = Math.max(14, Math.min(30, Math.floor((wrap.clientWidth - 20) / cols)));
+    resizeCanvas();
+    draw();
+    drawPreview();
+    if (!keepHistory) { undoStack = []; redoStack = []; updateUndoButtons(); }
+    refreshStatus();
+  }
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(cols * cell * dpr);
+    canvas.height = Math.round(ROWS * cell * dpr);
+    canvas.style.width = (cols * cell) + 'px';
+    canvas.style.height = (ROWS * cell) + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function roundRect(c, x, y, w, h, rad) {
+    const r = Math.min(rad, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawTile(c, ch, x, y, s, tiny) {
+    const p = s * 0.12;
+    if (ch === '.') return;
+    if (ch === '#') {
+      c.fillStyle = '#8d5c47'; c.fillRect(x, y, s, s);
+      c.fillStyle = '#d8b088'; c.fillRect(x, y, s, Math.max(2, s * 0.16));
+      c.fillStyle = '#6b4139';
+      c.fillRect(x + p, y + s * 0.45, s * 0.22, s * 0.14);
+      c.fillRect(x + s * 0.58, y + s * 0.70, s * 0.24, s * 0.14);
+      c.strokeStyle = '#35252f'; c.lineWidth = Math.max(1, s * 0.06); c.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+    } else if (ch === '=') {
+      c.fillStyle = '#a97048'; c.fillRect(x, y + s * 0.18, s, s * 0.62);
+      c.fillStyle = '#f0c78f'; c.fillRect(x, y + s * 0.18, s, Math.max(2, s * 0.16));
+      c.fillStyle = '#6b4139'; c.fillRect(x + s * 0.12, y + s * 0.52, s * 0.26, s * 0.12);
+      c.fillRect(x + s * 0.62, y + s * 0.52, s * 0.26, s * 0.12);
+      c.strokeStyle = '#35252f'; c.lineWidth = Math.max(1, s * 0.06); c.strokeRect(x + 0.5, y + s * 0.18, s - 1, s * 0.62);
+    } else if (ch === 'o') {
+      c.fillStyle = '#c58b1e'; roundRect(c, x + s * 0.22, y + s * 0.22, s * 0.56, s * 0.56, s * 0.12); c.fill();
+      c.fillStyle = '#ffe15a'; roundRect(c, x + s * 0.28, y + s * 0.24, s * 0.44, s * 0.48, s * 0.1); c.fill();
+      c.fillStyle = '#fff4a8'; c.fillRect(x + s * 0.37, y + s * 0.32, s * 0.12, s * 0.28);
+    } else if (ch === '^') {
+      c.fillStyle = '#e74940';
+      for (let i = 0; i < 3; i++) {
+        const w = s / 3;
+        c.beginPath();
+        c.moveTo(x + i * w + w * 0.5, y + s * 0.2);
+        c.lineTo(x + i * w + w * 0.92, y + s * 0.86);
+        c.lineTo(x + i * w + w * 0.08, y + s * 0.86);
+        c.closePath(); c.fill();
+      }
+      c.fillStyle = '#8e2526'; c.fillRect(x, y + s * 0.84, s, s * 0.1);
+    } else if (ch === 'L') {
+      c.fillStyle = '#f06a2e'; c.fillRect(x, y + s * 0.35, s, s * 0.65);
+      c.fillStyle = '#ffcf4a';
+      for (let i = 0; i < 2; i++) {
+        c.beginPath();
+        const bx = x + i * s * 0.5;
+        c.moveTo(bx, y + s * 0.52);
+        c.quadraticCurveTo(bx + s * 0.25, y + s * 0.2, bx + s * 0.5, y + s * 0.52);
+        c.quadraticCurveTo(bx + s * 0.25, y + s * 0.36, bx, y + s * 0.52);
+        c.fill();
+      }
+    } else if (ch === 'T') {
+      c.fillStyle = '#3c4159'; roundRect(c, x + s * 0.24, y + s * 0.34, s * 0.50, s * 0.38, s * 0.14); c.fill();
+      c.fillStyle = '#8b93b4'; c.fillRect(x + s * 0.08, y + s * 0.44, s * 0.34, s * 0.16);
+      c.fillStyle = '#39d5c8'; c.fillRect(x + s * 0.52, y + s * 0.38, s * 0.22, s * 0.11);
+      c.fillStyle = '#f6e8c4'; c.fillRect(x + s * 0.32, y + s * 0.52, s * 0.16, s * 0.12);
+      c.fillStyle = '#3c4159'; c.fillRect(x + s * 0.28, y + s * 0.68, s * 0.42, s * 0.14);
+    } else if (ch === 'E') {
+      c.fillStyle = '#e777a0'; roundRect(c, x + s * 0.18, y + s * 0.28, s * 0.64, s * 0.48, s * 0.18); c.fill();
+      c.fillStyle = '#a63f6b'; c.fillRect(x + s * 0.24, y + s * 0.68, s * 0.18, s * 0.12); c.fillRect(x + s * 0.58, y + s * 0.68, s * 0.18, s * 0.12);
+      c.fillStyle = '#fff'; c.fillRect(x + s * 0.33, y + s * 0.42, s * 0.12, s * 0.14); c.fillRect(x + s * 0.56, y + s * 0.42, s * 0.12, s * 0.14);
+      c.fillStyle = '#191426'; c.fillRect(x + s * 0.37, y + s * 0.45, s * 0.05, s * 0.08); c.fillRect(x + s * 0.60, y + s * 0.45, s * 0.05, s * 0.08);
+    } else if (ch === 'C') {
+      c.fillStyle = '#6f3e67'; c.fillRect(x + s * 0.44, y + s * 0.16, s * 0.08, s * 0.68);
+      c.fillStyle = '#7cff8a'; c.beginPath();
+      c.moveTo(x + s * 0.52, y + s * 0.2); c.lineTo(x + s * 0.88, y + s * 0.31); c.lineTo(x + s * 0.52, y + s * 0.45); c.closePath(); c.fill();
+      c.fillStyle = '#ffe15a'; c.fillRect(x + s * 0.55, y + s * 0.28, s * 0.16, s * 0.07);
+      c.fillStyle = '#35252f'; c.fillRect(x + s * 0.28, y + s * 0.82, s * 0.42, s * 0.08);
+    } else if (ch === 'F') {
+      c.fillStyle = '#6b4139'; roundRect(c, x + s * 0.20, y + s * 0.14, s * 0.60, s * 0.74, s * 0.06); c.fill();
+      c.fillStyle = '#b97d4d'; roundRect(c, x + s * 0.26, y + s * 0.20, s * 0.48, s * 0.62, s * 0.04); c.fill();
+      c.fillStyle = '#5b342d'; c.fillRect(x + s * 0.34, y + s * 0.28, s * 0.32, s * 0.08); c.fillRect(x + s * 0.34, y + s * 0.46, s * 0.32, s * 0.08); c.fillRect(x + s * 0.34, y + s * 0.64, s * 0.32, s * 0.1);
+      c.fillStyle = '#ffe15a'; c.fillRect(x + s * 0.64, y + s * 0.50, s * 0.07, s * 0.07);
+      c.fillStyle = '#35252f'; c.fillRect(x + s * 0.16, y + s * 0.86, s * 0.68, s * 0.07);
+    }
+  }
+
+  function draw() {
+    const s = cell;
+    ctx.clearRect(0, 0, cols * s, ROWS * s);
+    ctx.fillStyle = '#dff6f5';
+    ctx.fillRect(0, 0, cols * s, ROWS * s);
+    // 背景网格（浅色，模拟游戏里的天空）
+    ctx.fillStyle = 'rgba(73, 103, 132, .16)';
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols; c++) if ((r + c) % 2 === 0) ctx.fillRect(c * s, r * s, s, s);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols; c++) drawTile(ctx, rows[r][c], c * s, r * s, s, false);
+    // 网格线
+    ctx.strokeStyle = 'rgba(30, 39, 56, .28)';
+    ctx.lineWidth = 1;
+    for (let c = 0; c <= cols; c++) { ctx.beginPath(); ctx.moveTo(c * s + 0.5, 0); ctx.lineTo(c * s + 0.5, ROWS * s); ctx.stroke(); }
+    for (let r = 0; r <= ROWS; r++) { ctx.beginPath(); ctx.moveTo(0, r * s + 0.5); ctx.lineTo(cols * s, r * s + 0.5); ctx.stroke(); }
+    // 出生点提示
+    if (cols > 2) {
+      ctx.strokeStyle = '#167c60'; ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]); ctx.strokeRect(2 * s + 2, 8 * s + 2, s - 4, 2 * s - 4); ctx.setLineDash([]);
+    }
+    if (hover) {
+      ctx.strokeStyle = '#ffdf7a'; ctx.lineWidth = 2;
+      ctx.strokeRect(hover.c * s + 1, hover.r * s + 1, s - 2, s - 2);
+    }
+  }
+
+  function drawPreview() {
+    const w = preview.width, h = preview.height;
+    pctx.clearRect(0, 0, w, h);
+    pctx.fillStyle = '#dff6f5'; pctx.fillRect(0, 0, w, h);
+    const s = Math.min(w / cols, h / ROWS);
+    const maxC = Math.min(cols, Math.floor(w / s));
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < maxC; c++) drawTile(pctx, rows[r][c], c * s, r * s, s, true);
+  }
+
+  function refreshStatus() {
+    const err = validate();
+    if (err) setStatus('⚠ ' + err, err.startsWith('提示') ? '' : 'err');
+    else setStatus('✓ 地图有效：' + cols + ' × ' + ROWS + ' 列。点击「在网页版试玩」或导出 .txt。', 'ok');
+  }
+
+  function cellFromEvent(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (ev.clientX - rect.left) / rect.width * cols;
+    const y = (ev.clientY - rect.top) / rect.height * ROWS;
+    if (x < 0 || x >= cols || y < 0 || y >= ROWS) return null;
+    return { c: Math.floor(x), r: Math.floor(y) };
+  }
+
+  function paintAt(cellPos, erase) {
+    if (!cellPos) return;
+    const target = erase ? '.' : tool;
+    if (rows[cellPos.r][cellPos.c] === target) return;
+    rows[cellPos.r][cellPos.c] = target;
+    draw();
+    drawPreview();
+    refreshStatus();
+  }
+
+  function beginPaint(ev) {
+    const pos = cellFromEvent(ev);
+    if (!pos) return;
+    ev.preventDefault();
+    canvas.focus();
+    pushUndo();
+    painting = (ev.button === 2 || ev.buttons === 5) ? 2 : 1;
+    lastPaint = null;
+    canvas.setPointerCapture(ev.pointerId);
+    paintAt(pos, painting === 2);
+    lastPaint = pos;
+  }
+
+  function continuePaint(ev) {
+    const pos = cellFromEvent(ev);
+    hover = pos;
+    if (painting && pos) {
+      // 拖动时把两个采样点之间的格子补上，快速画地面不漏格。
+      if (lastPaint && (lastPaint.r !== pos.r || lastPaint.c !== pos.c)) {
+        let c0 = lastPaint.c, r0 = lastPaint.r, c1 = pos.c, r1 = pos.r;
+        const steps = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0), 1);
+        for (let i = 1; i <= steps; i++) {
+          const c = c0 + (c1 - c0) * i / steps, r = r0 + (r1 - r0) * i / steps;
+          paintAt({ c: Math.round(c), r: Math.round(r) }, painting === 2);
+        }
+      } else paintAt(pos, painting === 2);
+      lastPaint = pos;
+    }
+    draw();
+  }
+
+  function endPaint(ev) {
+    if (!painting) return;
+    painting = 0; lastPaint = null;
+    try { canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
+  }
+
+  // ---------- palette UI ----------
+  function buildPalette() {
+    palette.innerHTML = '';
+    ORDER.forEach((ch, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tile-btn' + (ch === tool ? ' active' : '');
+      btn.dataset.tile = ch;
+      const num = i === 9 ? '0' : String(i + 1);
+      let color = '#cbd5e1';
+      if (ch === '#') color = '#d8b088'; else if (ch === '=') color = '#f0c78f'; else if (ch === 'o') color = '#ffe15a';
+      else if (ch === '^') color = '#e74940'; else if (ch === 'L') color = '#ff9a3c'; else if (ch === 'T') color = '#8b93b4';
+      else if (ch === 'E') color = '#e777a0'; else if (ch === 'C') color = '#7cff8a'; else if (ch === 'F') color = '#b97d4d';
+      btn.innerHTML = '<span class="num">' + num + '</span><span class="icon" style="background:' + color + '">' + (ch === '.' ? '·' : ch) + '</span><span>' + TILES[ch].name + '</span>';
+      btn.addEventListener('click', () => selectTile(ch));
+      palette.appendChild(btn);
+    });
+  }
+
+  function selectTile(ch) {
+    if (!(ch in TILES)) return;
+    tool = ch;
+    document.querySelectorAll('.tile-btn').forEach(b => b.classList.toggle('active', b.dataset.tile === ch));
+  }
+
+  // ---------- history ----------
+  function restore(snapshot) {
+    const arr = snapshot.map(line => line.split(''));
+    rows = arr;
+    draw(); drawPreview(); refreshStatus();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(rows.map(r => r.join('')));
+    const snap = undoStack.pop();
+    restore(snap);
+    updateUndoButtons();
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(rows.map(r => r.join('')));
+    const snap = redoStack.pop();
+    restore(snap);
+    updateUndoButtons();
+  }
+
+  // ---------- import / export ----------
+  function parseImported(text) {
+    const lines = text.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (lines.length !== ROWS) { setStatus('⚠ 导入失败：地图必须恰好 ' + ROWS + ' 行（当前 ' + lines.length + ' 行）。', 'err'); return; }
+    let w = Math.max.apply(null, lines.map(s => s.length));
+    if (w < MIN_W || w > MAX_W) { setStatus('⚠ 导入失败：宽度需在 ' + MIN_W + '～' + MAX_W + ' 列之间（当前 ' + w + '）。', 'err'); return; }
+    const newRows = [];
+    for (let r = 0; r < ROWS; r++) {
+      const padded = lines[r].padEnd(w, '.');
+      for (const ch of padded) {
+        if (!(ch in TILES)) { setStatus('⚠ 导入失败：第 ' + (r + 1) + ' 行有不支持的字符 "' + ch + '"。', 'err'); return; }
+      }
+      newRows.push(padded.split(''));
+    }
+    pushUndo();
+    setRows(newRows, w, true);
+    const err = validate();
+    setStatus(err ? '⚠ 已导入，但需要修正：' + err : '✓ 导入成功，地图有效（' + w + ' 列）。', err ? 'err' : 'ok');
+  }
+
+  function downloadText() {
+    const err = validate();
+    if (err) { setStatus('⚠ 无法导出：' + err, 'err'); return; }
+    const blob = new Blob([mapText() + '\n'], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pixel-runner-map.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setStatus('✓ 已导出 pixel-runner-map.txt（' + cols + ' × ' + ROWS + '）。也可以直接复制文本粘贴进游戏。', 'ok');
+  }
+
+  function copyText(text, okMsg) {
+    const done = () => setStatus('✓ ' + okMsg, 'ok');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else fallbackCopy(text, done);
+  }
+
+  function fallbackCopy(text, done) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { setStatus('⚠ 复制失败，请手动选择文本。', 'err'); }
+    ta.remove();
+  }
+
+  function encodeMap(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function shareUrl() {
+    const url = new URL('./', window.location.href);
+    url.searchParams.set('map', encodeMap(mapText()));
+    return url.toString();
+  }
+
+  // ---------- events ----------
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', beginPaint);
+  canvas.addEventListener('pointermove', continuePaint);
+  canvas.addEventListener('pointerup', endPaint);
+  canvas.addEventListener('pointercancel', endPaint);
+  canvas.addEventListener('pointerleave', () => { if (!painting) { hover = null; draw(); } });
+
+  window.addEventListener('resize', () => {
+    cell = Math.max(14, Math.min(30, Math.floor((wrap.clientWidth - 20) / cols)));
+    resizeCanvas(); draw();
+  });
+
+  window.addEventListener('keydown', e => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.key >= '0' && e.key <= '9') {
+      const idx = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
+      if (ORDER[idx]) selectTile(ORDER[idx]);
+    }
+  });
+
+  document.getElementById('btnApplyWidth').addEventListener('click', () => {
+    let w = parseInt(widthInput.value, 10);
+    if (!Number.isFinite(w)) w = cols;
+    w = Math.max(MIN_W, Math.min(MAX_W, w));
+    if (w === cols) { widthInput.value = cols; return; }
+    pushUndo();
+    const newRows = rows.map(r => {
+      const copy = r.slice(0, w);
+      while (copy.length < w) copy.push('.');
+      return copy;
+    });
+    setRows(newRows, w, true);
+  });
+
+  document.getElementById('btnUndo').addEventListener('click', undo);
+  document.getElementById('btnRedo').addEventListener('click', redo);
+
+  document.getElementById('btnSample').addEventListener('click', () => {
+    let w = parseInt(widthInput.value, 10);
+    if (!Number.isFinite(w)) w = cols;
+    w = Math.max(40, Math.min(MAX_W, w));
+    pushUndo();
+    setRows(sampleMap(w), w, true);
+    setStatus('✓ 已生成示例地图（' + w + ' 列），可直接试玩或继续修改。', 'ok');
+  });
+
+  document.getElementById('btnClear').addEventListener('click', () => {
+    pushUndo();
+    setRows(emptyRows(cols), cols, true);
+    setStatus('已清空。可以用图块绘制，完成后必须至少有地面 # 和终点 F。');
+  });
+
+  document.getElementById('btnFloor').addEventListener('click', () => {
+    pushUndo();
+    for (let c = 0; c < cols; c++) rows[10][c] = '#';
+    draw(); drawPreview(); refreshStatus();
+  });
+
+  document.getElementById('btnPlay').addEventListener('click', () => {
+    const err = validate();
+    if (err) { setStatus('⚠ 无法试玩：' + err, 'err'); return; }
+    window.open(shareUrl(), '_blank', 'noopener');
+    setStatus('✓ 已在新标签页打开网页版试玩。若被浏览器拦截，请允许弹出窗口，或复制分享链接手动打开。', 'ok');
+  });
+
+  document.getElementById('btnDownload').addEventListener('click', downloadText);
+  document.getElementById('btnCopy').addEventListener('click', () => {
+    const err = validate();
+    if (err) { setStatus('⚠ 无法复制：' + err, 'err'); return; }
+    copyText(mapText(), '地图文本已复制，可粘贴到游戏主菜单 →「自定义地图」。');
+  });
+  document.getElementById('btnLink').addEventListener('click', () => {
+    const err = validate();
+    if (err) { setStatus('⚠ 无法生成链接：' + err, 'err'); return; }
+    copyText(shareUrl(), '分享链接已复制（包含整张地图，对方打开即可直接游玩）。');
+  });
+
+  document.getElementById('btnImport').addEventListener('click', () => document.getElementById('fileInput').click());
+  document.getElementById('fileInput').addEventListener('change', ev => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { parseImported(String(reader.result || '')); ev.target.value = ''; };
+    reader.onerror = () => { setStatus('⚠ 读取文件失败。', 'err'); ev.target.value = ''; };
+    reader.readAsText(file);
+  });
+
+  // ---------- boot ----------
+  buildPalette();
+  // 支持 ?map= 打开编辑已有地图。
+  let booted = false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const encoded = params.get('map');
+    if (encoded) {
+      const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+      const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+      const text = new TextDecoder().decode(bytes);
+      const lines = text.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+      if (lines.length === ROWS) {
+        const w = Math.max.apply(null, lines.map(s => s.length));
+        const newRows = lines.map(s => s.padEnd(w, '.').split(''));
+        if (newRows.every(r => r.every(ch => ch in TILES)) && w >= MIN_W && w <= MAX_W) {
+          cols = w; setRows(newRows, w, true); booted = true;
+          setStatus('✓ 已从链接载入地图（' + w + ' 列）。', 'ok');
+        }
+      }
+    }
+  } catch (e) { /* ignore bad map param */ }
+  if (!booted) {
+    cols = 64;
+    setRows(sampleMap(64), 64, true);
+    setStatus('✓ 示例地图已载入（64 列）。直接绘制修改，或点「清空」从零开始。', 'ok');
+  }
+  updateUndoButtons();
+  refreshStatus();
+})();
+</script>
+</body>
+</html>
