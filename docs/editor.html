@@ -56,6 +56,23 @@
       width: 78px; font-family: inherit; font-weight: 800; font-size: 14px; text-align: center;
       color: var(--ink); background: #0d1422; border: 2px solid #6f5a4a; border-radius: 2px; padding: 6px;
     }
+    input[type=text], select {
+      font-family: inherit; font-weight: 700; font-size: 14px; color: var(--ink);
+      background: #0d1422; border: 2px solid #6f5a4a; border-radius: 2px; padding: 6px 8px;
+    }
+    .name-input { width: 190px; }
+    .setbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 10px; }
+    .setbar label { font-size: 13px; color: var(--gold); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+    .map-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+    .map-item { display: flex; align-items: center; gap: 4px; padding: 5px 6px; background: #10192a; border: 2px solid #3b3040; border-radius: 2px; }
+    .map-item.active { border-color: var(--gold); background: #2a291c; }
+    .map-item .map-open {
+      flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      background: transparent; border: none; box-shadow: none; padding: 3px 4px; color: var(--ink); font-weight: 700;
+    }
+    .map-item .map-open:hover { color: var(--gold); }
+    .map-item .map-mini { padding: 2px 6px; font-size: 12px; border-width: 2px; box-shadow: none; background: #222034; flex: 0 0 auto; }
+    .map-item .map-mini.danger { border-color: #c96b6b; }
     #canvas-wrap {
       width: 100%; max-height: 68vh; overflow: auto; background: #0c1320;
       border: 2px solid #4c3a45; padding: 8px; overscroll-behavior: contain;
@@ -108,6 +125,10 @@
 
   <div class="layout">
     <main class="card">
+      <div class="setbar">
+        <label>地图集名称 <input id="setNameInput" class="name-input" type="text" maxlength="40" placeholder="未命名地图集"></label>
+        <label>当前地图名称 <input id="mapNameInput" class="name-input" type="text" maxlength="40" placeholder="地图名称"></label>
+      </div>
       <div class="toolbar">
         <label>宽度（列）
           <input id="widthInput" type="number" min="20" max="240" step="1" value="64">
@@ -126,14 +147,35 @@
       </div>
       <div id="status" class="status">正在初始化…</div>
       <div class="buttons full">
-        <button id="btnPlay" class="primary" type="button">▶ 在网页版试玩</button>
-        <button id="btnDownload" type="button">⬇ 导出 .txt</button>
-        <button id="btnCopy" type="button">⧉ 复制文本</button>
-        <button id="btnLink" type="button">🔗 复制分享链接</button>
+        <button id="btnPlay" class="primary" type="button">▶ 试玩当前地图</button>
+        <button id="btnPlaySet" class="primary" type="button">▶ 试玩整个地图集</button>
+        <button id="btnDownload" type="button">⬇ 导出当前 .txt</button>
+        <button id="btnExportSet" type="button">⬇ 导出地图集 .json</button>
+        <button id="btnCopy" type="button">⧉ 复制当前地图文本</button>
+        <button id="btnCopySet" type="button">⧉ 复制地图集 JSON</button>
+        <button id="btnLink" type="button">🔗 复制当前地图链接</button>
+        <button id="btnLinkSet" type="button">🔗 复制地图集分享链接</button>
       </div>
     </main>
 
     <aside class="side">
+      <section class="card">
+        <div class="side-title">地图集（<span id="mapCount">1</span> 张地图）</div>
+        <div class="hintline" style="margin-top:0">点击列表切换地图；顶部可改地图集和地图名称。编辑内容会自动保存在本机浏览器。</div>
+        <ul id="mapList" class="map-list"></ul>
+        <div class="buttons full">
+          <button id="btnAddMap" type="button">＋ 新增示例地图</button>
+          <button id="btnDupMap" type="button">⧉ 复制当前地图</button>
+        </div>
+        <div class="side-title" style="margin-top:12px">已保存的地图集</div>
+        <select id="setSelect" style="width:100%"></select>
+        <div class="buttons full">
+          <button id="btnLoadSet" type="button">载入</button>
+          <button id="btnNewSet" type="button">＋ 新建</button>
+          <button id="btnDelSet" type="button" class="danger">删除</button>
+        </div>
+      </section>
+
       <section class="card">
         <div class="palette-title">图块（点击选择）</div>
         <div class="palette" id="palette"></div>
@@ -157,9 +199,9 @@
 
       <section class="card">
         <div class="side-title">导入 / 分享</div>
-        <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
-        <button id="btnImport" type="button" style="width:100%">⬆ 导入 .txt 地图</button>
-        <div class="hintline">也可以在网页版主菜单 →「自定义地图」里粘贴导出的文本。</div>
+        <input id="fileInput" type="file" accept=".txt,.json,text/plain,application/json" hidden>
+        <button id="btnImport" type="button" style="width:100%">⬆ 导入 .txt 地图 / .json 地图集</button>
+        <div class="hintline">.txt 会替换当前地图；.json 地图集会作为新地图集载入。也可以在网页版主菜单 →「自定义地图」里粘贴地图文本或地图集 JSON。</div>
       </section>
 
       <section class="card">
@@ -168,7 +210,7 @@
       </section>
     </aside>
   </div>
-  <footer>地图字符：# = ^ o F . T L E C B　·　导出的 .txt 可直接粘贴进游戏内置的自定义地图界面</footer>
+  <footer>地图字符：# = ^ o F . T L E C B　·　地图集支持多张命名地图、顺序游玩、导出 .json 与分享链接</footer>
 </div>
 
 <script>
@@ -209,6 +251,273 @@
   let undoStack = [];
   let redoStack = [];
   let cell = 24;
+  const STORAGE_KEY = 'pr_map_sets_v1';
+  const CURRENT_KEY = 'pr_map_sets_current_v1';
+  let sets = [];
+  let currentSet = null;
+  let currentIndex = 0;
+  let saveTimer = 0;
+
+  const setNameInput = document.getElementById('setNameInput');
+  const mapNameInput = document.getElementById('mapNameInput');
+  const setSelect = document.getElementById('setSelect');
+  const mapListEl = document.getElementById('mapList');
+  const mapCountEl = document.getElementById('mapCount');
+
+  function newId(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function currentMap() {
+    return currentSet && currentSet.maps && currentSet.maps[currentIndex];
+  }
+
+  function parseMapRows(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (lines.length !== ROWS) return null;
+    const w = Math.max.apply(null, lines.map(s => s.length));
+    if (w < MIN_W || w > MAX_W) return null;
+    for (const line of lines) for (const ch of line) if (!(ch in TILES)) return null;
+    return { rows: lines.map(s => s.padEnd(w, '.').split('')), cols: w };
+  }
+
+  function makeSet(name, maps) {
+    return {
+      id: newId('s'),
+      name: name || '未命名地图集',
+      maps: (maps || []).map(m => ({
+        id: newId('m'),
+        name: m.name || '',
+        text: m.text || '',
+        cols: m.cols || 0
+      }))
+    };
+  }
+
+  function defaultSet() {
+    const text = sampleMap(64).map(r => r.join('')).join('\n');
+    return makeSet('我的地图集', [{ name: '示例地图', text: text, cols: 64 }]);
+  }
+
+  function validateMapText(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (!lines.length) return '地图是空的。';
+    if (lines.length !== ROWS) return '地图必须恰好 ' + ROWS + ' 行（当前 ' + lines.length + ' 行）。';
+    let w = 0;
+    for (const s of lines) w = Math.max(w, s.length);
+    if (w < MIN_W || w > MAX_W) return '宽度需在 ' + MIN_W + '～' + MAX_W + ' 列之间（当前 ' + w + '）。';
+    let hasGround = false, hasGoal = false;
+    for (let r = 0; r < ROWS; r++) {
+      const line = lines[r].padEnd(w, '.');
+      for (const ch of line) {
+        if (!(ch in TILES)) return '第 ' + (r + 1) + ' 行有不支持的字符「' + ch + '」。';
+        if (ch === '#') hasGround = true;
+        if (ch === 'F') hasGoal = true;
+      }
+    }
+    if (!hasGround) return '地图里至少要有一段地面 #。';
+    if (!hasGoal) return '地图里至少要有一个终点木门 F。';
+    return '';
+  }
+
+  function validateSet() {
+    if (!currentSet || !currentSet.maps.length) return '地图集至少需要一张地图。';
+    commitCurrentMap();
+    for (let i = 0; i < currentSet.maps.length; i++) {
+      const m = currentSet.maps[i];
+      const err = validateMapText(m.text);
+      if (err) return '第 ' + (i + 1) + ' 张地图「' + (m.name || '地图 ' + (i + 1)) + '」无法通过：' + err;
+    }
+    return '';
+  }
+
+  function loadStore() {
+    let loaded = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) loaded = parsed;
+      }
+    } catch (e) { loaded = []; }
+    sets = [];
+    for (const s of loaded) {
+      if (!s || !Array.isArray(s.maps) || !s.maps.length) continue;
+      const maps = [];
+      for (const m of s.maps) {
+        if (!m || typeof m.text !== 'string') continue;
+        maps.push({ id: m.id || newId('m'), name: String(m.name || ''), text: m.text, cols: m.cols || 0 });
+      }
+      if (maps.length) sets.push({ id: s.id || newId('s'), name: String(s.name || '未命名地图集'), maps: maps });
+    }
+    if (!sets.length) sets = [defaultSet()];
+    const curId = localStorage.getItem(CURRENT_KEY);
+    currentSet = sets.find(s => s.id === curId) || sets[0];
+  }
+
+  function saveStore() {
+    if (!currentSet) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sets));
+      localStorage.setItem(CURRENT_KEY, currentSet.id);
+    } catch (e) { /* 浏览器禁用本地存储时仍可编辑与导出 */ }
+    renderSetSelect();
+  }
+
+  function scheduleSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = 0;
+      commitCurrentMap();
+      saveStore();
+    }, 250);
+  }
+
+  function commitCurrentMap() {
+    if (!currentSet || !rows || rows.length !== ROWS) return;
+    const m = currentSet.maps[currentIndex];
+    if (!m) return;
+    m.text = mapText();
+    m.cols = cols;
+  }
+
+  function flushSave() {
+    commitCurrentMap();
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    saveStore();
+  }
+
+  function renderSetSelect() {
+    if (!setSelect || !currentSet) return;
+    setSelect.innerHTML = '';
+    for (const s of sets) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = (s.name || '未命名地图集') + '（' + s.maps.length + ' 张）';
+      setSelect.appendChild(opt);
+    }
+    setSelect.value = currentSet.id;
+  }
+
+  function mapDisplayName(m, i) {
+    return (i + 1) + '. ' + (m.name || ('地图 ' + (i + 1)));
+  }
+
+  function renderMapList() {
+    if (!mapListEl || !currentSet) return;
+    mapListEl.innerHTML = '';
+    currentSet.maps.forEach((m, i) => {
+      const li = document.createElement('li');
+      li.className = 'map-item' + (i === currentIndex ? ' active' : '');
+      const open = document.createElement('button');
+      open.type = 'button'; open.className = 'map-open';
+      open.textContent = mapDisplayName(m, i);
+      open.title = '编辑：' + (m.name || ('地图 ' + (i + 1)));
+      open.addEventListener('click', () => switchMap(i));
+      li.appendChild(open);
+      const up = document.createElement('button');
+      up.type = 'button'; up.className = 'map-mini'; up.textContent = '↑'; up.title = '上移';
+      up.disabled = i === 0;
+      up.addEventListener('click', () => moveMap(i, -1));
+      li.appendChild(up);
+      const down = document.createElement('button');
+      down.type = 'button'; down.className = 'map-mini'; down.textContent = '↓'; down.title = '下移';
+      down.disabled = i === currentSet.maps.length - 1;
+      down.addEventListener('click', () => moveMap(i, 1));
+      li.appendChild(down);
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'map-mini danger'; del.textContent = '✕'; del.title = '删除';
+      del.addEventListener('click', () => deleteMap(i));
+      li.appendChild(del);
+      mapListEl.appendChild(li);
+    });
+    mapCountEl.textContent = currentSet.maps.length;
+  }
+
+  function syncNameInputs() {
+    setNameInput.value = currentSet ? (currentSet.name || '') : '';
+    const m = currentMap();
+    mapNameInput.value = m ? (m.name || '') : '';
+  }
+
+  function loadMap(index) {
+    currentIndex = Math.max(0, Math.min(index, currentSet.maps.length - 1));
+    const m = currentSet.maps[currentIndex];
+    const parsed = parseMapRows(m.text) || { rows: emptyRows(MIN_W), cols: MIN_W };
+    mapNameInput.value = m.name || '';
+    setRows(parsed.rows, parsed.cols, false);
+    renderMapList();
+  }
+
+  function switchMap(index) {
+    if (index === currentIndex) return;
+    flushSave();
+    loadMap(index);
+    saveStore();
+  }
+
+  function openSet(set) {
+    if (currentSet && currentSet !== set) flushSave();
+    currentSet = set;
+    currentIndex = 0;
+    setNameInput.value = currentSet.name || '';
+    renderSetSelect();
+    loadMap(0);
+    saveStore();
+  }
+
+  function nextMapName() {
+    const used = new Set(currentSet.maps.map(m => m.name || ''));
+    let n = currentSet.maps.length + 1;
+    let name = '地图 ' + n;
+    while (used.has(name)) { n++; name = '地图 ' + n; }
+    return name;
+  }
+
+  function moveMap(i, delta) {
+    const j = i + delta;
+    if (j < 0 || j >= currentSet.maps.length) return;
+    flushSave();
+    const moved = currentSet.maps.splice(i, 1)[0];
+    currentSet.maps.splice(j, 0, moved);
+    if (currentIndex === i) currentIndex = j;
+    else if (currentIndex === j) currentIndex = i;
+    loadMap(currentIndex);
+    saveStore();
+    setStatus('✓ 已调整地图顺序。', 'ok');
+  }
+
+  function deleteMap(i) {
+    if (currentSet.maps.length <= 1) { setStatus('⚠ 地图集至少需要保留一张地图。', 'err'); return; }
+    const m = currentSet.maps[i];
+    if (!window.confirm('删除地图「' + (m.name || ('地图 ' + (i + 1))) + '」？')) return;
+    flushSave();
+    currentSet.maps.splice(i, 1);
+    if (currentIndex >= currentSet.maps.length) currentIndex = currentSet.maps.length - 1;
+    else if (currentIndex > i) currentIndex--;
+    loadMap(currentIndex);
+    saveStore();
+    setStatus('✓ 已删除地图。', 'ok');
+  }
+
+  function addMap() {
+    flushSave();
+    const text = sampleMap(64).map(r => r.join('')).join('\n');
+    currentSet.maps.push({ id: newId('m'), name: nextMapName(), text: text, cols: 64 });
+    loadMap(currentSet.maps.length - 1);
+    saveStore();
+    setStatus('✓ 已新增示例地图「' + currentMap().name + '」，可直接修改。', 'ok');
+  }
+
+  function duplicateMap() {
+    flushSave();
+    const src = currentMap();
+    const copy = { id: newId('m'), name: (src.name || '地图') + ' 副本', text: src.text, cols: src.cols || cols };
+    currentSet.maps.splice(currentIndex + 1, 0, copy);
+    loadMap(currentIndex + 1);
+    saveStore();
+    setStatus('✓ 已复制为「' + copy.name + '」。', 'ok');
+  }
 
   function emptyRows(w) {
     const out = [];
@@ -459,6 +768,8 @@
     const target = erase ? '.' : tool;
     if (rows[cellPos.r][cellPos.c] === target) return;
     rows[cellPos.r][cellPos.c] = target;
+    commitCurrentMap();
+    scheduleSave();
     draw();
     drawPreview();
     refreshStatus();
@@ -531,6 +842,8 @@
   function restore(snapshot) {
     const arr = snapshot.map(line => line.split(''));
     rows = arr;
+    commitCurrentMap();
+    scheduleSave();
     draw(); drawPreview(); refreshStatus();
   }
 
@@ -551,7 +864,7 @@
   }
 
   // ---------- import / export ----------
-  function parseImported(text) {
+  function parseImported(text, fileName) {
     const lines = text.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
     if (lines.length !== ROWS) { setStatus('⚠ 导入失败：地图必须恰好 ' + ROWS + ' 行（当前 ' + lines.length + ' 行）。', 'err'); return; }
     let w = Math.max.apply(null, lines.map(s => s.length));
@@ -566,6 +879,16 @@
     }
     pushUndo();
     setRows(newRows, w, true);
+    if (fileName) {
+      const stem = fileName.replace(/\.[^.]+$/, '');
+      if (stem) {
+        currentSet.maps[currentIndex].name = stem;
+        mapNameInput.value = stem;
+        renderMapList();
+      }
+    }
+    commitCurrentMap();
+    scheduleSave();
     const err = validate();
     setStatus(err ? '⚠ 已导入，但需要修正：' + err : '✓ 导入成功，地图有效（' + w + ' 列）。', err ? 'err' : 'ok');
   }
@@ -605,9 +928,79 @@
   }
 
   function shareUrl() {
+    commitCurrentMap();
+    const payload = {
+      v: 1,
+      name: currentSet.name || '未命名地图集',
+      maps: [{ name: currentMap().name || '', map: mapText() }]
+    };
+    return urlFromPayload(payload);
+  }
+
+  function urlFromPayload(payload) {
     const url = new URL('./', window.location.href);
-    url.searchParams.set('map', encodeMap(mapText()));
+    url.searchParams.set('maps', encodeMap(JSON.stringify(payload)));
     return url.toString();
+  }
+
+  function setPayload() {
+    commitCurrentMap();
+    return {
+      v: 1,
+      name: currentSet.name || '未命名地图集',
+      maps: currentSet.maps.map((m, i) => ({ name: m.name || ('地图 ' + (i + 1)), map: m.text }))
+    };
+  }
+
+  function decodeMap(text) {
+    let b64 = text.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  function makeSetFromPayload(payload, fallbackName) {
+    if (!payload || !Array.isArray(payload.maps) || !payload.maps.length) return null;
+    const maps = [];
+    for (const m of payload.maps) {
+      if (!m || typeof m.map !== 'string') return null;
+      if (validateMapText(m.map)) return null;
+      const parsed = parseMapRows(m.map);
+      if (!parsed) return null;
+      maps.push({ name: String(m.name || ''), text: m.map, cols: parsed.cols });
+    }
+    return makeSet(String(payload.name || fallbackName || '未命名地图集'), maps);
+  }
+
+  function sanitizeFileName(name, fallback) {
+    const s = String(name || '').replace(/[\\/:*?"<>|]+/g, '_').trim();
+    return s || fallback || 'map';
+  }
+
+  function downloadSet() {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法导出地图集：' + err, 'err'); return; }
+    const payload = setPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = sanitizeFileName(payload.name, 'pixel-runner-map-set') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setStatus('✓ 已导出地图集「' + payload.name + '」（' + payload.maps.length + ' 张地图）。', 'ok');
+  }
+
+  function importSetText(text) {
+    let payload;
+    try { payload = JSON.parse(text); } catch (e) { setStatus('⚠ 导入失败：不是有效的地图集 JSON。', 'err'); return; }
+    const set = makeSetFromPayload(payload, '导入的地图集');
+    if (!set) { setStatus('⚠ 导入失败：地图集里每张地图都必须是 11 行、含地面 # 和终点 F 的有效地图。', 'err'); return; }
+    flushSave();
+    sets.push(set);
+    saveStore();
+    openSet(set);
+    setStatus('✓ 已导入地图集「' + set.name + '」（' + set.maps.length + ' 张地图）。', 'ok');
   }
 
   // ---------- events ----------
@@ -647,6 +1040,8 @@
       return copy;
     });
     setRows(newRows, w, true);
+    commitCurrentMap();
+    scheduleSave();
   });
 
   document.getElementById('btnUndo').addEventListener('click', undo);
@@ -658,18 +1053,24 @@
     w = Math.max(40, Math.min(MAX_W, w));
     pushUndo();
     setRows(sampleMap(w), w, true);
+    commitCurrentMap();
+    scheduleSave();
     setStatus('✓ 已生成示例地图（' + w + ' 列），可直接试玩或继续修改。', 'ok');
   });
 
   document.getElementById('btnClear').addEventListener('click', () => {
     pushUndo();
     setRows(emptyRows(cols), cols, true);
+    commitCurrentMap();
+    scheduleSave();
     setStatus('已清空。可以用图块绘制，完成后必须至少有地面 # 和终点 F。');
   });
 
   document.getElementById('btnFloor').addEventListener('click', () => {
     pushUndo();
     for (let c = 0; c < cols; c++) rows[10][c] = '#';
+    commitCurrentMap();
+    scheduleSave();
     draw(); drawPreview(); refreshStatus();
   });
 
@@ -677,7 +1078,14 @@
     const err = validate();
     if (err) { setStatus('⚠ 无法试玩：' + err, 'err'); return; }
     window.open(shareUrl(), '_blank', 'noopener');
-    setStatus('✓ 已在新标签页打开网页版试玩。若被浏览器拦截，请允许弹出窗口，或复制分享链接手动打开。', 'ok');
+    setStatus('✓ 已在新标签页打开当前地图试玩。若被浏览器拦截，请允许弹出窗口，或复制分享链接手动打开。', 'ok');
+  });
+
+  document.getElementById('btnPlaySet').addEventListener('click', () => {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法试玩地图集：' + err, 'err'); return; }
+    window.open(urlFromPayload(setPayload()), '_blank', 'noopener');
+    setStatus('✓ 已在新标签页打开地图集试玩（共 ' + currentSet.maps.length + ' 张，按列表顺序游玩）。若被浏览器拦截，请允许弹出窗口，或复制地图集分享链接手动打开。', 'ok');
   });
 
   document.getElementById('btnDownload').addEventListener('click', downloadText);
@@ -689,7 +1097,61 @@
   document.getElementById('btnLink').addEventListener('click', () => {
     const err = validate();
     if (err) { setStatus('⚠ 无法生成链接：' + err, 'err'); return; }
-    copyText(shareUrl(), '分享链接已复制（包含整张地图，对方打开即可直接游玩）。');
+    copyText(shareUrl(), '当前地图分享链接已复制（包含地图名称，对方打开即可直接游玩）。');
+  });
+  document.getElementById('btnCopySet').addEventListener('click', () => {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法复制地图集：' + err, 'err'); return; }
+    copyText(JSON.stringify(setPayload()), '地图集 JSON 已复制，可粘贴到游戏主菜单 →「自定义地图」；也可保存为 .json 再导入编辑器。');
+  });
+  document.getElementById('btnExportSet').addEventListener('click', downloadSet);
+  document.getElementById('btnLinkSet').addEventListener('click', () => {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法生成地图集链接：' + err, 'err'); return; }
+    copyText(urlFromPayload(setPayload()), '地图集分享链接已复制（包含 ' + currentSet.maps.length + ' 张地图与名称，对方打开即可按顺序游玩）。');
+  });
+
+  setNameInput.addEventListener('input', () => {
+    if (!currentSet) return;
+    currentSet.name = setNameInput.value;
+    scheduleSave();
+    renderSetSelect();
+  });
+  mapNameInput.addEventListener('input', () => {
+    if (!currentSet || !currentMap()) return;
+    currentMap().name = mapNameInput.value;
+    scheduleSave();
+    renderMapList();
+  });
+  document.getElementById('btnAddMap').addEventListener('click', addMap);
+  document.getElementById('btnDupMap').addEventListener('click', duplicateMap);
+  document.getElementById('btnLoadSet').addEventListener('click', () => {
+    const chosen = sets.find(s => s.id === setSelect.value);
+    if (!chosen) return;
+    if (chosen === currentSet) { setStatus('✓ 当前已经是这个地图集。', 'ok'); return; }
+    flushSave();
+    openSet(chosen);
+    setStatus('✓ 已载入地图集「' + chosen.name + '」（' + chosen.maps.length + ' 张地图）。', 'ok');
+  });
+  document.getElementById('btnNewSet').addEventListener('click', () => {
+    flushSave();
+    const set = defaultSet();
+    set.name = '新地图集';
+    set.maps[0].name = '地图 1';
+    sets.push(set);
+    saveStore();
+    openSet(set);
+    setStatus('✓ 已新建地图集「新地图集」，可在顶部改名并继续添加地图。', 'ok');
+  });
+  document.getElementById('btnDelSet').addEventListener('click', () => {
+    if (sets.length <= 1) { setStatus('⚠ 至少需要保留一个地图集。', 'err'); return; }
+    if (!window.confirm('删除地图集「' + (currentSet.name || '未命名地图集') + '」及其中的 ' + currentSet.maps.length + ' 张地图？')) return;
+    flushSave();
+    const i = sets.findIndex(s => s.id === currentSet.id);
+    sets.splice(i, 1);
+    saveStore();
+    openSet(sets[0]);
+    setStatus('✓ 已删除地图集。', 'ok');
   });
 
   document.getElementById('btnImport').addEventListener('click', () => document.getElementById('fileInput').click());
@@ -697,38 +1159,56 @@
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => { parseImported(String(reader.result || '')); ev.target.value = ''; };
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      if (text.trim().startsWith('{')) importSetText(text);
+      else parseImported(text, file.name);
+      ev.target.value = '';
+    };
     reader.onerror = () => { setStatus('⚠ 读取文件失败。', 'err'); ev.target.value = ''; };
     reader.readAsText(file);
   });
 
   // ---------- boot ----------
   buildPalette();
-  // 支持 ?map= 打开编辑已有地图。
+  loadStore();
+  // 支持 ?maps=（地图集）与旧版 ?map=（单张地图）打开编辑。
   let booted = false;
   try {
     const params = new URLSearchParams(window.location.search);
-    const encoded = params.get('map');
-    if (encoded) {
-      const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
-      const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
-      const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
-      const text = new TextDecoder().decode(bytes);
-      const lines = text.replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
-      if (lines.length === ROWS) {
-        const w = Math.max.apply(null, lines.map(s => s.length));
-        const newRows = lines.map(s => s.padEnd(w, '.').split(''));
-        if (newRows.every(r => r.every(ch => ch in TILES)) && w >= MIN_W && w <= MAX_W) {
-          cols = w; setRows(newRows, w, true); booted = true;
-          setStatus('✓ 已从链接载入地图（' + w + ' 列）。', 'ok');
+    const encodedSet = params.get('maps');
+    if (encodedSet) {
+      try {
+        const set = makeSetFromPayload(JSON.parse(decodeMap(encodedSet)), '链接地图集');
+        if (set) {
+          flushSave();
+          sets.push(set);
+          saveStore();
+          openSet(set);
+          booted = true;
+          setStatus('✓ 已从链接载入地图集「' + set.name + '」（' + set.maps.length + ' 张地图）。', 'ok');
+        }
+      } catch (e) { /* ignore bad set param */ }
+    }
+    if (!booted) {
+      const encoded = params.get('map');
+      if (encoded) {
+        const text = decodeMap(encoded);
+        const parsed = parseMapRows(text);
+        if (parsed) {
+          const set = makeSet('链接地图', [{ name: '链接地图', text: text, cols: parsed.cols }]);
+          sets.push(set);
+          saveStore();
+          openSet(set);
+          booted = true;
+          setStatus('✓ 已从链接载入地图（' + parsed.cols + ' 列）。', 'ok');
         }
       }
     }
   } catch (e) { /* ignore bad map param */ }
   if (!booted) {
-    cols = 64;
-    setRows(sampleMap(64), 64, true);
-    setStatus('✓ 示例地图已载入（64 列）。直接绘制修改，或点「清空」从零开始。', 'ok');
+    openSet(currentSet);
+    setStatus('✓ 已载入地图集「' + currentSet.name + '」（' + currentSet.maps.length + ' 张地图）。编辑会自动保存；可新增、命名、排序地图并导出或分享。', 'ok');
   }
   updateUndoButtons();
   refreshStatus();

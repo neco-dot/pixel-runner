@@ -52,7 +52,26 @@ public class GameManager : MonoBehaviour
     int displayIndex = 0;
     int cheatIndex = 0;
     bool capturingKey = false;
-    string[] customMap;
+    [System.Serializable]
+    class CustomMapJson
+    {
+        public string name;
+        public string map;
+    }
+
+    [System.Serializable]
+    class CustomSetJson
+    {
+        public int v;
+        public string name;
+        public CustomMapJson[] maps;
+    }
+
+    // 自定义地图/地图集：按列表顺序游玩；单张地图就是只有一张的地图集。
+    readonly List<string[]> customMaps = new List<string[]>();
+    readonly List<string> customMapNames = new List<string>();
+    string customSetName = "";
+    string customHudLabel = "";
     string customText = "";
     string customError;
     string customStatus;
@@ -67,6 +86,9 @@ public class GameManager : MonoBehaviour
     float onlineInputTimer;
     string menuNotice;
     float menuNoticeTimer;
+    Font dynamicUiFont;
+    GUIStyle dynamicTextStyle;
+    GUIStyle dynamicShadowStyle;
     Rect[] onlineRowRects = new Rect[3];
     Rect onlineConnectRect, onlineCancelRect;
     Rect onlineBackspaceRect;
@@ -100,30 +122,75 @@ public class GameManager : MonoBehaviour
         StartCustomFromUrlIfPresent();
     }
 
-    // 地图编辑器「在网页版试玩」会把地图文本以 base64url 放在 ?map= 中。
-    // 只有校验通过才会直接进入自定义地图；否则停在主菜单。
+    // 地图编辑器「试玩 / 分享」会把地图集 JSON 以 base64url 放在 ?maps= 中；
+    // 旧版单张地图链接仍然使用 ?map=。只有校验通过才会直接进入自定义模式。
+    static string GetUrlParam(string url, string key)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        int q = url.IndexOf('?');
+        if (q < 0) return null;
+        string query = url.Substring(q + 1);
+        int hash = query.IndexOf('#');
+        if (hash >= 0) query = query.Substring(0, hash);
+        foreach (string part in query.Split('&'))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            if (part.Substring(0, eq) == key) return part.Substring(eq + 1);
+        }
+        return null;
+    }
+
+    static string DecodeBase64Url(string val)
+    {
+        val = System.Uri.UnescapeDataString(val);
+        val = val.Replace('-', '+').Replace('_', '/');
+        while (val.Length % 4 != 0) val += "=";
+        return Encoding.UTF8.GetString(System.Convert.FromBase64String(val));
+    }
+
     void StartCustomFromUrlIfPresent()
     {
         string url = Application.absoluteURL;
         if (string.IsNullOrEmpty(url)) return;
-        int q = url.IndexOf("?map=", System.StringComparison.Ordinal);
-        if (q < 0) return;
-        string val = url.Substring(q + 5);
-        int amp = val.IndexOf('&');
-        if (amp >= 0) val = val.Substring(0, amp);
-        int hash = val.IndexOf('#');
-        if (hash >= 0) val = val.Substring(0, hash);
+        string encodedSet = GetUrlParam(url, "maps");
+        if (!string.IsNullOrEmpty(encodedSet))
+        {
+            try
+            {
+                string text = DecodeBase64Url(encodedSet);
+                string setName;
+                List<string> names;
+                List<string[]> maps;
+                string err;
+                if (TryParseCustomSet(text, out setName, out names, out maps, out err))
+                {
+                    customSetName = setName;
+                    customMapNames.Clear(); customMapNames.AddRange(names);
+                    customMaps.Clear(); customMaps.AddRange(maps);
+                    customText = text;
+                    PlayerPrefs.SetString("pr_custom_text", text);
+                    PlayerPrefs.Save();
+                    StartGame(GameMode.Custom);
+                }
+            }
+            catch (System.Exception) { }
+            return;
+        }
+        string encoded = GetUrlParam(url, "map");
+        if (string.IsNullOrEmpty(encoded)) return;
         try
         {
-            val = val.Replace('-', '+').Replace('_', '/');
-            while (val.Length % 4 != 0) val += "=";
-            string text = Encoding.UTF8.GetString(System.Convert.FromBase64String(val));
+            string text = DecodeBase64Url(encoded);
             string[] parsed;
             string err;
             if (TryParseCustomMap(text, out parsed, out err))
             {
                 customText = text;
-                customMap = parsed;
+                customSetName = "";
+                customMapNames.Clear();
+                customMaps.Clear();
+                customMaps.Add(parsed);
                 PlayerPrefs.SetString("pr_custom_text", text);
                 PlayerPrefs.Save();
                 StartGame(GameMode.Custom);
@@ -277,8 +344,21 @@ public class GameManager : MonoBehaviour
         levelRoot = new GameObject("Level");
         string[] map;
         if (mode == GameMode.Adventure) map = LevelData.AdventureLevel;
-        else if (mode == GameMode.Custom && customMap != null) map = customMap;
+        else if (mode == GameMode.Custom && customMaps.Count > 0)
+            map = customMaps[Mathf.Clamp(index, 0, customMaps.Count - 1)];
         else map = LevelData.Levels[index];
+        customHudLabel = "";
+        if (mode == GameMode.Custom && customMaps.Count > 0)
+        {
+            int ci = Mathf.Clamp(index, 0, customMaps.Count - 1);
+            string mapName = ci < customMapNames.Count ? customMapNames[ci] : "";
+            string label = "";
+            if (!string.IsNullOrEmpty(customSetName) && !string.IsNullOrEmpty(mapName)) label = customSetName + " · " + mapName;
+            else if (!string.IsNullOrEmpty(mapName)) label = mapName;
+            else if (!string.IsNullOrEmpty(customSetName)) label = customSetName;
+            if (customMaps.Count > 1 && !string.IsNullOrEmpty(label)) label += "  " + (ci + 1) + "/" + customMaps.Count;
+            customHudLabel = label;
+        }
         LevelBuilder.Build(map, levelRoot.transform);
         checkpoints = levelRoot.GetComponentsInChildren<Checkpoint>();
         turrets = levelRoot.GetComponentsInChildren<Turret>();
@@ -454,6 +534,21 @@ public class GameManager : MonoBehaviour
             players[0].StopForWin();
             state = State.Complete;
             completeCooldown = 0.8f;
+            return;
+        }
+        if (mode == GameMode.Custom)
+        {
+            players[0].StopForWin();
+            if (LevelIndex + 1 >= customMaps.Count)
+            {
+                state = State.Complete;
+                completeCooldown = 0.8f;
+            }
+            else
+            {
+                state = State.RoundWon;
+                timer = 1.6f;
+            }
             return;
         }
         if (mode == GameMode.Single)
@@ -742,15 +837,19 @@ public class GameManager : MonoBehaviour
 
     void StartCustomFromText()
     {
-        string[] parsed;
+        string setName;
+        List<string> names;
+        List<string[]> maps;
         string err;
-        if (!TryParseCustomMap(customText, out parsed, out err))
+        if (!TryParseCustomSet(customText, out setName, out names, out maps, out err))
         {
             customError = err;
             customStatus = null;
             return;
         }
-        customMap = parsed;
+        customSetName = setName;
+        customMapNames.Clear(); customMapNames.AddRange(names);
+        customMaps.Clear(); customMaps.AddRange(maps);
         customError = null;
         customStatus = "ui_custom_ok";
         PlayerPrefs.SetString("pr_custom_text", customText);
@@ -772,6 +871,62 @@ public class GameManager : MonoBehaviour
                c == LevelData.Lava || c == LevelData.Enemy || c == LevelData.Checkpoint ||
                c == LevelData.Trampoline ||
                c == LevelData.Empty;
+    }
+
+    static string SanitizeCustomName(string value, string fallback, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value)) return fallback;
+        StringBuilder sb = new StringBuilder();
+        foreach (char ch in value)
+        {
+            if (ch == '\n' || ch == '\r' || ch == '\t') sb.Append(' ');
+            else if (!char.IsControl(ch)) sb.Append(ch);
+            if (sb.Length >= maxLength) break;
+        }
+        string result = sb.ToString().Trim();
+        return result.Length == 0 ? fallback : result;
+    }
+
+    // 支持三种输入：单张地图（11 行字符文本）、地图集 JSON、或者只含一张地图的地图集 JSON。
+    static bool TryParseCustomSet(string text, out string setName, out List<string> names, out List<string[]> maps, out string errorTexture)
+    {
+        setName = "";
+        names = new List<string>();
+        maps = new List<string[]>();
+        errorTexture = null;
+        if (string.IsNullOrEmpty(text)) { errorTexture = "ui_custom_err_empty"; return false; }
+        if (!text.TrimStart().StartsWith("{"))
+        {
+            string[] single;
+            string err;
+            if (!TryParseCustomMap(text, out single, out err)) { errorTexture = err; return false; }
+            names.Add("");
+            maps.Add(single);
+            return true;
+        }
+        CustomSetJson set = null;
+        try { set = JsonUtility.FromJson<CustomSetJson>(text); }
+        catch (System.Exception) { errorTexture = "ui_custom_err_set"; return false; }
+        if (set == null || set.maps == null || set.maps.Length == 0 || set.maps.Length > 60)
+        {
+            errorTexture = "ui_custom_err_set";
+            return false;
+        }
+        for (int i = 0; i < set.maps.Length; i++)
+        {
+            CustomMapJson entry = set.maps[i];
+            string[] parsed;
+            string err;
+            if (entry == null || !TryParseCustomMap(entry.map, out parsed, out err))
+            {
+                errorTexture = "ui_custom_err_set";
+                return false;
+            }
+            names.Add(SanitizeCustomName(entry.name, "地图 " + (i + 1), 40));
+            maps.Add(parsed);
+        }
+        setName = SanitizeCustomName(set.name, "自定义地图集", 40);
+        return true;
     }
 
     // 地图约定：11 行；至少 20 列、最多 240 列；行尾不足的列自动补空；必须含木门和地面。
@@ -1064,6 +1219,38 @@ public class GameManager : MonoBehaviour
         GUI.DrawTexture(new Rect(centerX - w * 0.5f, y, w, tex.height * scale), tex, ScaleMode.StretchToFill, true);
     }
 
+    // 动态文字（地图集名 / 地图名）：使用随包发布的 Fusion Pixel 中文字体。
+    void DrawDynamicText(string text, float x, float y, int size, Color color,
+                         TextAnchor anchor = TextAnchor.UpperLeft, float width = -1f)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (dynamicUiFont == null) dynamicUiFont = Resources.Load<Font>("Fonts/fusion-pixel-12px-proportional-zh_hans");
+        if (dynamicUiFont == null) return;
+        if (dynamicTextStyle == null)
+        {
+            dynamicTextStyle = new GUIStyle();
+            dynamicShadowStyle = new GUIStyle();
+        }
+        if (width <= 0f) width = Screen.width - x - 16f;
+        foreach (GUIStyle style in new[] { dynamicTextStyle, dynamicShadowStyle })
+        {
+            style.font = dynamicUiFont;
+            style.fontSize = size;
+            style.alignment = anchor;
+            style.wordWrap = false;
+            style.clipping = TextClipping.Clip;
+            style.richText = false;
+        }
+        Color prev = GUI.color;
+        GUI.color = Color.white;
+        float h = size + 10f;
+        dynamicShadowStyle.normal.textColor = new Color(0.06f, 0.07f, 0.11f, 0.95f);
+        GUI.Label(new Rect(x + 2f, y + 2f, width, h), text, dynamicShadowStyle);
+        dynamicTextStyle.normal.textColor = color;
+        GUI.Label(new Rect(x, y, width, h), text, dynamicTextStyle);
+        GUI.color = prev;
+    }
+
     static Color[] MenuColors()
     {
         return new[]
@@ -1091,7 +1278,12 @@ public class GameManager : MonoBehaviour
         if (state == State.Dead)
             DrawOverlay("ui_overlay_fail");
         else if (state == State.RoundWon)
+        {
             DrawOverlay(mode == GameMode.TwoPlayer ? (roundWinner == 0 ? "ui_overlay_p1_win" : "ui_overlay_p2_win") : "ui_overlay_clear");
+            if (mode == GameMode.Custom && LevelIndex + 1 < customMaps.Count && LevelIndex + 1 < customMapNames.Count)
+                DrawDynamicText("下一张 · " + customMapNames[LevelIndex + 1], 0f, Screen.height * 0.60f, 24,
+                    new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, Screen.width);
+        }
         else if (state == State.Complete)
         {
             if (mode == GameMode.TwoPlayer)
@@ -1101,7 +1293,13 @@ public class GameManager : MonoBehaviour
                 DrawOverlay(nm);
             }
             else if (mode == GameMode.Adventure) DrawOverlay("ui_overlay_adventure_clear");
-            else if (mode == GameMode.Custom) DrawOverlay("ui_overlay_custom_clear");
+            else if (mode == GameMode.Custom)
+            {
+                DrawOverlay("ui_overlay_custom_clear");
+                if (!string.IsNullOrEmpty(customSetName) && customMaps.Count > 1)
+                    DrawDynamicText(customSetName + " · 共 " + customMaps.Count + " 张地图", 0f, Screen.height * 0.56f, 24,
+                        new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, Screen.width);
+            }
             else DrawOverlay("ui_overlay_complete");
             DrawCentered("ui_overlay_return_tip", Screen.width * 0.5f, Screen.height * 0.64f, 2f);
         }
@@ -1118,7 +1316,10 @@ public class GameManager : MonoBehaviour
         }
         else if (mode == GameMode.Custom)
         {
-            DrawTex("ui_hud_custom", 16f, 14f, 2f);
+            if (!string.IsNullOrEmpty(customHudLabel))
+                DrawDynamicText(customHudLabel, 16f, 10f, 24, new Color(0.49f, 1f, 0.54f, 1f));
+            else
+                DrawTex("ui_hud_custom", 16f, 14f, 2f);
             DrawTex("ui_hud_custom_coins_" + Mathf.Min(coins[0], 400), 16f, 48f, 2f);
         }
         else

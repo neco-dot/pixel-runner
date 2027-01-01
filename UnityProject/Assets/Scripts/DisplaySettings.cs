@@ -15,6 +15,9 @@ public static class DisplaySettings
     public static void Apply()
     {
         if (Application.platform == RuntimePlatform.WebGLPlayer) return;
+        // Unity 2022 在 Apple Silicon 上以 Windowed 模式调用 Screen.SetResolution 会黑屏（UUM-44008）。
+        // macOS 保持工程默认的窗口模式，由系统窗口按钮控制，不在启动时强制改分辨率。
+        if (Application.platform == RuntimePlatform.OSXPlayer) return;
         Screen.SetResolution(Resolutions[ResIndex][0], Resolutions[ResIndex][1],
             Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
     }

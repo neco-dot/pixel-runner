@@ -79,6 +79,8 @@ public static class BuildTargets
         PlayerSettings.WebGL.decompressionFallback = true;
         PlayerSettings.WebGL.linkerTarget = WebGLLinkerTarget.Wasm;
         PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
+        // Safari 下 IndexedDB 数据缓存可能导致加载完成、启动画面结束后黑屏；关闭数据缓存。
+        PlayerSettings.WebGL.dataCaching = false;
         string outDir = GetOutDir("docs");
         var opts = new BuildPlayerOptions
         {

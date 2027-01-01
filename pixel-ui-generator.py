@@ -238,11 +238,11 @@ def main():
     # ---- 自定义地图导入 / 编辑器入口 ----
     generated['ui_custom_title'] = render_text('自定义地图', (124, 255, 138), stroke=2)
     save_bytes('ui_custom_title', generated['ui_custom_title'])
-    generated['ui_custom_tip'] = render_text('粘贴地图文本：11 行，字符 # = ^ o F . T L E C B', WHITE)
+    generated['ui_custom_tip'] = render_text('粘贴地图文本，或地图集 JSON（编辑器导出/复制）', WHITE)
     save_bytes('ui_custom_tip', generated['ui_custom_tip'])
-    generated['ui_custom_help'] = render_text('网页地图编辑器：打开网站右上角「地图编辑器」', (255, 225, 74))
+    generated['ui_custom_help'] = render_text('网页地图编辑器：新建地图集、给地图命名并导出分享', (255, 225, 74))
     save_bytes('ui_custom_help', generated['ui_custom_help'])
-    generated['ui_custom_help2'] = render_text('编辑后复制文本，在这里 Ctrl+V 粘贴；Ctrl+Enter 开始', WHITE)
+    generated['ui_custom_help2'] = render_text('11 行地图字符 # = ^ o F . T L E C B；Ctrl+Enter 开始', WHITE)
     save_bytes('ui_custom_help2', generated['ui_custom_help2'])
     for base, text in (('ui_custom_start', '开始游戏'), ('ui_custom_copy', '复制地图'),
                        ('ui_custom_back', '返回主菜单'), ('ui_custom_clear', '清空')):
@@ -259,6 +259,7 @@ def main():
         'chars': '包含不支持的字符（可用 # = ^ o F . T L E C B）',
         'goal': '地图里至少要有一个终点木门 F',
         'ground': '地图里至少要有一段地面 #',
+        'set': '地图集 JSON 无效，或其中某张地图不符合 11 行规则',
     }
     for key, text in custom_errors.items():
         nm = 'ui_custom_err_' + key
