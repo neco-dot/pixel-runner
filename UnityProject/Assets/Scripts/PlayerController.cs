@@ -371,7 +371,26 @@ public class PlayerController : MonoBehaviour
             if (falling && fromAbove) trampoline.Bounce(this);
             return;
         }
-        if (OnlineGuestPrediction) return;
+        if (OnlineGuestPrediction)
+        {
+            // 客人端的本地预测角色也瞬间响应蹦床/障碍/熔岩的踩踏弹跳；死亡、金币和过关仍以房主为准。
+            if (falling && fromAbove)
+            {
+                if (other.GetComponent<LavaTile>() != null)
+                {
+                    BounceFrom(12.5f);
+                    return;
+                }
+                if (other.GetComponent<Hazard>() != null)
+                {
+                    PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
+                    if (enemy != null) Destroy(other.gameObject);
+                    BounceFrom(12.5f);
+                    return;
+                }
+            }
+            return;
+        }
         Checkpoint checkpoint = other.GetComponent<Checkpoint>();
         if (checkpoint != null)
         {
@@ -385,6 +404,11 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<LavaTile>() != null)
         {
+            if (falling && fromAbove)
+            {
+                BounceFrom(12.5f);
+                return;
+            }
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
             return;
         }
@@ -395,16 +419,12 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<Hazard>() != null)
         {
-            // 从上方踩到尖刺 → 弹起；从上方踩到小怪 → 直接消灭但不弹起；侧面或下方碰到仍失败
+            // 从上方踩到小怪/尖刺等危险物 → 弹起；小怪会被消灭；侧面或下方碰到仍失败
             if (falling && fromAbove)
             {
                 PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                if (enemy != null)
-                {
-                    Destroy(other.gameObject);
-                    return;
-                }
-                BounceFrom(12f);
+                if (enemy != null) Destroy(other.gameObject);
+                BounceFrom(12.5f);
                 return;
             }
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
