@@ -97,8 +97,8 @@ public static class LevelBuilder
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
         // 尖刺图形只占格子下半部分，碰撞框也收紧到尖刺下部（略小于图形，擦边可过）
-        col.size = new Vector2(0.5f, 0.26f);
-        col.offset = new Vector2(0f, -0.31f);
+        col.size = new Vector2(0.72f, 0.58f);
+        col.offset = new Vector2(0f, -0.20f);
 
         go.AddComponent<Hazard>();
     }
@@ -115,7 +115,7 @@ public static class LevelBuilder
 
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
-        col.size = new Vector2(0.8f, 0.8f);
+        col.size = new Vector2(0.9f, 0.9f);
 
         go.AddComponent<Collectible>();
     }
@@ -166,8 +166,8 @@ public static class LevelBuilder
         // 只有弹垫上部是触发区；从上方落下时由 PlayerController 触发弹起。
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
-        col.size = new Vector2(0.9f, 0.3f);
-        col.offset = new Vector2(0f, 0.28f);
+        col.size = new Vector2(1.0f, 0.45f);
+        col.offset = new Vector2(0f, 0.23f);
 
         go.AddComponent<Trampoline>();
     }
@@ -184,8 +184,8 @@ public static class LevelBuilder
 
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
-        col.size = new Vector2(0.85f, 0.6f);
-        col.offset = new Vector2(0f, -0.15f);
+        col.size = new Vector2(0.95f, 0.75f);
+        col.offset = new Vector2(0f, -0.08f);
 
         go.AddComponent<Hazard>();
         go.AddComponent<LavaTile>();
@@ -203,8 +203,8 @@ public static class LevelBuilder
 
         var col = go.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
-        col.size = new Vector2(0.55f, 0.65f);
-        col.offset = new Vector2(0f, -0.1f);
+        col.size = new Vector2(0.72f, 0.80f);
+        col.offset = new Vector2(0f, -0.06f);
 
         go.AddComponent<Hazard>();
         go.AddComponent<PatrolEnemy>();

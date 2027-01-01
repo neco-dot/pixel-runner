@@ -72,7 +72,7 @@ public class Turret : MonoBehaviour
 
         var bc = go.AddComponent<CircleCollider2D>();
         bc.isTrigger = true;
-        bc.radius = 0.18f;
+        bc.radius = 0.26f;
 
         var rb = go.AddComponent<Rigidbody2D>();
         rb.bodyType = RigidbodyType2D.Kinematic;
@@ -98,20 +98,18 @@ public class Projectile : MonoBehaviour
         PlayerController pc = other.GetComponent<PlayerController>();
         if (pc != null)
         {
-            bool stomped = pc.VerticalVelocity < -0.5f && pc.transform.position.y > other.bounds.center.y + 0.02f;
-            if (stomped)
+            if (pc.IsPuppet) return;
+            bool falling = pc.VerticalVelocity < -0.5f;
+            // 玩家的 transform 在脚底；与子弹中心比较，玩家脚底高于子弹中心才算从上方落下。
+            bool fromAbove = pc.transform.position.y > transform.position.y + 0.02f;
+            if (falling && fromAbove)
             {
-                pc.BounceFrom(12.5f);
+                pc.TryTimedStomp(gameObject, 12.5f, false);
                 Destroy(gameObject);
                 return;
             }
-            // 客人端本地预测角色不处理本地子弹的致命命中，死亡/重生以房主快照为准。
-            if (pc.OnlineGuestPrediction)
-            {
-                pc.KillPredicted();
-                return;
-            }
-            GameManager.Instance.OnPlayerDeath(pc.PlayerIndex);
+            if (pc.OnlineGuestPrediction) pc.KillPredicted();
+            else GameManager.Instance.OnPlayerDeath(pc.PlayerIndex);
             Destroy(gameObject);
             return;
         }

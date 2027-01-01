@@ -22,6 +22,11 @@ public class PlayerController : MonoBehaviour
     bool predictedDeath;
     float predictedDeathTime;
     bool visualsVisible = true;
+    float lastJumpPressTime = -99f;
+    float pendingHazardDeadline = -1f;
+    GameObject pendingHazardObject;
+    bool pendingHazardKillEnemy;
+    float pendingHazardForce = 12.5f;
 
     public int PlayerIndex { get; set; }
     public bool Dead { get; private set; }
@@ -94,7 +99,20 @@ public class PlayerController : MonoBehaviour
         }
         if (jumpDown)
         {
-            jumpRequested = true;
+            lastJumpPressTime = Time.time;
+            if (pendingHazardDeadline > 0f && Time.time <= pendingHazardDeadline)
+            {
+                GameObject pendingObject = pendingHazardObject;
+                bool killEnemy = pendingHazardKillEnemy;
+                float force = pendingHazardForce;
+                ClearPendingHazard();
+                BounceFrom(force);
+                if (killEnemy && Cheats.KillEnemiesOnStomp && pendingObject != null) Destroy(pendingObject);
+            }
+            else
+            {
+                jumpRequested = true;
+            }
         }
 
         if (!isGrounded)
@@ -117,6 +135,13 @@ public class PlayerController : MonoBehaviour
             sr.sprite = PixelArt.player_idle;
         }
 
+        if (pendingHazardDeadline > 0f && Time.time > pendingHazardDeadline)
+        {
+            ClearPendingHazard();
+            if (OnlineGuestPrediction) KillPredicted();
+            else GameManager.Instance.OnPlayerDeath(PlayerIndex);
+            return;
+        }
         if (transform.position.y < GameManager.Instance.KillY)
         {
             if (OnlineGuestPrediction) KillPredicted();
@@ -211,6 +236,7 @@ public class PlayerController : MonoBehaviour
     public void Kill()
     {
         if (Dead) return;
+        ClearPendingHazard();
         Dead = true;
         sr.sprite = PixelArt.player_hit;   // 受击：皱眉吃痛单帧
         rb.velocity = Vector2.zero;
@@ -237,11 +263,45 @@ public class PlayerController : MonoBehaviour
     public void BounceFrom(float force)
     {
         if (Dead || Frozen) return;
+        ClearPendingHazard();
         rb.velocity = new Vector2(rb.velocity.x, force);
         airJumps = maxAirJumps;
         isGrounded = false;
         jumpRequested = false;
         lastGroundContactTime = -999f;
+    }
+
+    void ClearPendingHazard()
+    {
+        pendingHazardDeadline = -1f;
+        pendingHazardObject = null;
+        pendingHazardKillEnemy = false;
+    }
+
+    float StompGraceSeconds()
+    {
+        // 房主端模拟客人时，跳跃输入要经过网络；给更长的确认窗口避免客人已按跳但房主先判死。
+        if (GameManager.Instance != null && GameManager.Instance.OnlinePlayActive && UseRemoteInput) return 0.55f;
+        return 0.16f;
+    }
+
+    // 精准踩踏：必须正在下落且脚在目标上方；提前 0.3 秒内按过跳，或接触后 0.16 秒（联机客人角色 0.55 秒）内按跳。
+    public void TryTimedStomp(GameObject hazard, float force, bool killEnemy)
+    {
+        if (Dead || Frozen) return;
+        if (Time.time - lastJumpPressTime <= 0.30f)
+        {
+            BounceFrom(force);
+            if (killEnemy && Cheats.KillEnemiesOnStomp && hazard != null) Destroy(hazard);
+            return;
+        }
+        if (pendingHazardDeadline <= 0f)
+        {
+            pendingHazardDeadline = Time.time + StompGraceSeconds();
+            pendingHazardObject = hazard;
+            pendingHazardKillEnemy = killEnemy;
+            pendingHazardForce = force;
+        }
     }
 
     public void SetLocked(bool locked)
@@ -270,6 +330,7 @@ public class PlayerController : MonoBehaviour
         if (rb == null) return;
         if (puppet)
         {
+            ClearPendingHazard();
             jumpRequested = false;
             remoteJump = false;
             rb.velocity = Vector2.zero;
@@ -289,6 +350,7 @@ public class PlayerController : MonoBehaviour
     {
         OnlineGuestPrediction = enabled;
         if (!enabled) return;
+        ClearPendingHazard();
         IsPuppet = false;
         UseRemoteInput = false;
         Dead = false;
@@ -372,6 +434,8 @@ public class PlayerController : MonoBehaviour
     // 2P：倒下 1 秒后回到起点复活
     public void RespawnAt(Vector3 pos)
     {
+        ClearPendingHazard();
+        lastJumpPressTime = -99f;
         Dead = false;
         Frozen = false;
         predictedDeath = false;
@@ -415,7 +479,7 @@ public class PlayerController : MonoBehaviour
             {
                 if (falling && fromAbove)
                 {
-                    BounceFrom(12.5f);
+                    TryTimedStomp(other.gameObject, 12.5f, false);
                     return;
                 }
                 KillPredicted();
@@ -423,11 +487,10 @@ public class PlayerController : MonoBehaviour
             }
             if (other.GetComponent<Hazard>() != null)
             {
+                PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
                 if (falling && fromAbove)
                 {
-                    PatrolEnemy enemyStomped = other.GetComponent<PatrolEnemy>();
-                    if (enemyStomped != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
-                    BounceFrom(12.5f);
+                    TryTimedStomp(other.gameObject, 12.5f, enemy != null);
                     return;
                 }
                 KillPredicted();
@@ -448,9 +511,10 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<LavaTile>() != null)
         {
+            // 必须正在下落并从上方接触，且在接触前后按跳；否则失败。熔岩保留。
             if (falling && fromAbove)
             {
-                BounceFrom(12.5f);
+                TryTimedStomp(other.gameObject, 12.5f, false);
                 return;
             }
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
@@ -465,12 +529,11 @@ public class PlayerController : MonoBehaviour
         }
         if (other.GetComponent<Hazard>() != null)
         {
-            // 从上方踩到小怪/尖刺等危险物 → 弹起；小怪按作弊选项决定是否消灭；侧面或下方碰到仍失败。
+            // 必须正在下落并从上方接触，且在接触前后按跳；小怪满足条件才弹起（按作弊选项消灭），尖刺保留。
+            PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
             if (falling && fromAbove)
             {
-                PatrolEnemy enemy = other.GetComponent<PatrolEnemy>();
-                if (enemy != null && Cheats.KillEnemiesOnStomp) Destroy(other.gameObject);
-                BounceFrom(12.5f);
+                TryTimedStomp(other.gameObject, 12.5f, enemy != null);
                 return;
             }
             GameManager.Instance.OnPlayerDeath(PlayerIndex);
