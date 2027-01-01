@@ -46,7 +46,7 @@ public class Turret : MonoBehaviour
         for (int i = 0; i < gm.Players.Length; i++)
         {
             PlayerController p = gm.Players[i];
-            if (p == null || p.Dead) continue;
+            if (p == null || p.Dead || p.IsPuppet) continue;
             float ddx = p.transform.position.x - transform.position.x;
             if (Mathf.Abs(ddx) <= fireRange && ddx * direction >= 0f && Mathf.Abs(ddx) < bestDist)
             {

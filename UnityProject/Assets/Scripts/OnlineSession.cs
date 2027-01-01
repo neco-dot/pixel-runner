@@ -9,12 +9,13 @@ public enum OnlineRole { Offline, Host, Guest }
 [Serializable]
 public class NetMsg
 {
-    public string t;      // hello / start / input / snap / leave
+    public string t;      // hello / start / finish / hb / leave（input / snap 为旧版兼容保留）
     public string from;   // 发送方 clientId
     public string role;   // host / guest
     public int level;
     public float h;
     public int j;
+    public float time;    // 联机通关用时（秒）
     public int lvl;
     public int st;        // 0 playing, 1 roundwon, 2 complete
     public int winner;
@@ -25,7 +26,7 @@ public class NetMsg
 }
 
 // 联机房间：公共 MQTT over WebSocket 中继（broker.emqx.io，匿名、无需注册）。
-// 房主与客人订阅同一个 pixelrunner/v1/<房间号> 主题；房主权威模拟，客人上传按键并接收快照。
+// 房主与客人订阅同一个 pixelrunner/v1/<房间号> 主题；双方各自本地闯关，只同步开始、最终通关与用时。
 public class OnlineSession : MonoBehaviour
 {
     public const string BrokerUrl = "wss://broker.emqx.io:8084/mqtt";
@@ -318,6 +319,20 @@ public class OnlineSession : MonoBehaviour
         SendPublish(JsonUtility.ToJson(snap));
     }
 
+    // 联机只上报通关与用时；不再同步位置/死亡/关卡。
+    public void SendFinish(float seconds)
+    {
+        NetMsg m = MakeMessage("finish");
+        m.level = 0;
+        m.time = seconds;
+        SendPublish(JsonUtility.ToJson(m));
+    }
+
+    public void SendHeartbeat()
+    {
+        SendPublish(JsonUtility.ToJson(MakeMessage("hb")));
+    }
+
     public void SendLeave()
     {
         if (mqttSubscribed) SendPublish(JsonUtility.ToJson(MakeMessage("leave")));
@@ -449,7 +464,7 @@ public class OnlineSession : MonoBehaviour
 
         // 其余消息只接受当前对手的消息。
         if (string.IsNullOrEmpty(PeerId) || msg.from != PeerId) return;
-        if (msg.t != "input" && msg.t != "snap") return;
+        if (msg.t != "input" && msg.t != "snap" && msg.t != "finish" && msg.t != "hb") return;
         if (msg.t == "input" && Role != OnlineRole.Host) return;
         if (msg.t == "snap" && Role != OnlineRole.Guest) return;
         LastPeerTime = now;

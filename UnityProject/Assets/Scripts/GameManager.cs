@@ -86,6 +86,11 @@ public class GameManager : MonoBehaviour
     int onlineIndex = 0;
     float onlineSnapshotTimer;
     float onlineInputTimer;
+    float onlineHeartbeatTimer;
+    float onlineRaceStartTime;
+    float onlineLocalFinishTime;
+    float onlinePeerFinishTime = -1f;
+    bool onlineLocalFinished;
     string menuNotice;
     float menuNoticeTimer;
     Font dynamicUiFont;
@@ -421,28 +426,23 @@ public class GameManager : MonoBehaviour
         if (OnlinePlayActive) ApplyOnlineViewForRole();
     }
 
-    // 联机：房主全屏跟随 P1，客人全屏跟随 P2；房主的 P2 接受客人输入，客人的 P2 做本地预测，P1 始终是木偶。
+    // 联机：双方各玩各的本地角色（房主 P1、客人 P2）；对手只作为隐藏、不参与物理的木偶占位。
     void ApplyOnlineViewForRole()
     {
         if (online == null || !online.IsActive) return;
-        if (online.Role == OnlineRole.Host)
-        {
-            if (players[1] != null) players[1].UseRemoteInput = true;
-        }
-        else if (online.Role == OnlineRole.Guest)
-        {
-            if (players[0] != null)
-            {
-                players[0].SetPuppet(true);
-                players[0].SetLocked(false);
-            }
-            if (players[1] != null)
-            {
-                players[1].SetOnlineGuestPrediction(true);
-                players[1].SetLocked(false);
-            }
-        }
         int local = online.Role == OnlineRole.Guest ? 1 : 0;
+        int remote = 1 - local;
+        if (players[remote] != null)
+        {
+            players[remote].SetPuppet(true);
+            players[remote].SetLocked(false);
+        }
+        if (players[local] != null)
+        {
+            players[local].SetPuppet(false);
+            players[local].UseRemoteInput = false;
+            players[local].SetLocked(false);
+        }
         if (camP2 != null) camP2.enabled = false;
         if (cam != null)
         {
@@ -459,7 +459,7 @@ public class GameManager : MonoBehaviour
         ApplyOnlineVisibility();
     }
 
-    // 联机时始终隐藏对手外观，只记录对手位置/碰撞，用于房主判定与同步。
+    // 联机时始终隐藏对手外观；对手只是占位，不再同步位置、碰撞或死亡。
     void ApplyOnlineVisibility()
     {
         if (online == null || !online.IsActive || !onlineStarted) return;
@@ -572,6 +572,29 @@ public class GameManager : MonoBehaviour
             }
             return;
         }
+        if (OnlinePlayActive)
+        {
+            // 联机只在本机判定自己的通关与用时；不等待、不推动对手的关卡，也不受对手死亡影响。
+            if (index != OnlineLocalIndex || players[index] == null) return;
+            players[index].StopForWin();
+            if (LevelIndex + 1 >= LevelData.LevelCount)
+            {
+                if (!onlineLocalFinished)
+                {
+                    onlineLocalFinished = true;
+                    onlineLocalFinishTime = Mathf.Max(0f, Time.time - onlineRaceStartTime);
+                    online.SendFinish(onlineLocalFinishTime);
+                }
+                state = State.Complete;
+                completeCooldown = 0.8f;
+            }
+            else
+            {
+                state = State.RoundWon;
+                timer = 1.2f;
+            }
+            return;
+        }
         if (mode == GameMode.Single)
         {
             players[0].StopForWin();
@@ -613,21 +636,8 @@ public class GameManager : MonoBehaviour
         }
         if (state == State.CustomImport) { HandleCustomImportInput(); return; }
         if (state == State.Paused) { HandlePauseInput(); return; }
-        if (state == State.RoundWon && online != null && online.IsActive && online.Role == OnlineRole.Guest)
-        {
-            UpdateTurretLocks();
-            return;
-        }
-
         if (state == State.Playing)
         {
-            // 联机客人：本地不推进关卡计时/踩头/复活，只上传按键并显示房主快照。
-            if (online != null && online.IsActive && online.Role == OnlineRole.Guest)
-            {
-                if (Input.GetKeyDown(KeyCode.Escape)) { PauseGame(); return; }
-                UpdateTurretLocks();
-                return;
-            }
             if (Input.GetKeyDown(KeyCode.Escape)) { PauseGame(); return; }
             UpdateTurretLocks();
             if (mode == GameMode.TwoPlayer)
@@ -643,24 +653,25 @@ public class GameManager : MonoBehaviour
                             respawnTimers[i] = 0f;
                         }
                     }
-                    // 踩别人的头弹起（可连续踩头升天）：
-                    // 水平判定放宽到 0.78 格（出生时两人相距 0.6 格也能踩），高度带宽 0.75 格，
-                    // 并用上一帧脚底/头顶位置做跨帧判定，避免高速下落时恰好跳过窄区间。
+                    // 踩别人的头弹起（本地 2P 保留；联机时对手是不可碰撞的占位，不再参与踩头）。
                     if (headBounceCooldown[i] > 0f) headBounceCooldown[i] -= Time.deltaTime;
-                    PlayerController a = players[i], b = players[1 - i];
-                    if (a != null && b != null && !a.Dead && !b.Dead && !a.Frozen && !b.Frozen)
+                    if (!OnlinePlayActive)
                     {
-                        float dx = Mathf.Abs(a.transform.position.x - b.transform.position.x);
-                        float topB = b.transform.position.y + 1.08f;
-                        float feetA = a.transform.position.y;
-                        bool inBand = feetA <= topB + 0.15f && feetA >= topB - 0.60f;
-                        bool crossed = !float.IsNaN(headStompPrevFeet[i]) && !float.IsNaN(headStompPrevHead[1 - i]) &&
-                                       headStompPrevFeet[i] >= headStompPrevHead[1 - i] - 0.05f &&
-                                       feetA <= topB + 0.10f;
-                        if (headBounceCooldown[i] <= 0f && a.VerticalVelocity < 1.0f && dx < 0.78f && (inBand || crossed))
+                        PlayerController a = players[i], b = players[1 - i];
+                        if (a != null && b != null && !a.Dead && !b.Dead && !a.Frozen && !b.Frozen)
                         {
-                            a.BounceFrom(12.5f);
-                            headBounceCooldown[i] = 0.25f;
+                            float dx = Mathf.Abs(a.transform.position.x - b.transform.position.x);
+                            float topB = b.transform.position.y + 1.08f;
+                            float feetA = a.transform.position.y;
+                            bool inBand = feetA <= topB + 0.15f && feetA >= topB - 0.60f;
+                            bool crossed = !float.IsNaN(headStompPrevFeet[i]) && !float.IsNaN(headStompPrevHead[1 - i]) &&
+                                           headStompPrevFeet[i] >= headStompPrevHead[1 - i] - 0.05f &&
+                                           feetA <= topB + 0.10f;
+                            if (headBounceCooldown[i] <= 0f && a.VerticalVelocity < 1.0f && dx < 0.78f && (inBand || crossed))
+                            {
+                                a.BounceFrom(12.5f);
+                                headBounceCooldown[i] = 0.25f;
+                            }
                         }
                     }
                 }
@@ -698,6 +709,14 @@ public class GameManager : MonoBehaviour
         else if (state == State.Complete)
         {
             if (completeCooldown > 0f) completeCooldown -= Time.deltaTime;
+            else if (OnlinePlayActive)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) { EnterMenu(); return; }
+                bool resolved = onlineLocalFinished && onlinePeerFinishTime >= 0f;
+                if (resolved && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) ||
+                                 Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0)))
+                    EnterMenu();
+            }
             else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) ||
                      Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0))
                 EnterMenu();
@@ -1077,13 +1096,23 @@ public class GameManager : MonoBehaviour
         else EnterMenu();
     }
 
+    void ResetOnlineRaceState()
+    {
+        onlineLocalFinished = false;
+        onlineLocalFinishTime = 0f;
+        onlinePeerFinishTime = -1f;
+        onlineRaceStartTime = Time.time;
+        onlineHeartbeatTimer = Time.unscaledTime;
+    }
+
     void StartOnlineHost()
     {
         if (online == null || online.Role != OnlineRole.Host || !online.PeerReady || onlineStarted) return;
         onlineStarted = true;
         online.Started = true;
+        ResetOnlineRaceState();
         StartGame(GameMode.TwoPlayer);
-        if (players[1] != null) players[1].UseRemoteInput = true;
+        onlineRaceStartTime = Time.time;
         online.SendStart(0);
     }
 
@@ -1094,64 +1123,23 @@ public class GameManager : MonoBehaviour
         {
             if (onlineStarted) return;
             onlineStarted = true;
+            online.Started = true;
             mode = GameMode.TwoPlayer;
             roundWins[0] = roundWins[1] = 0;
+            ResetOnlineRaceState();
             LoadLevel(msg.level);
+            onlineRaceStartTime = Time.time;
             return;
         }
         if (!onlineStarted) return;
-        if (msg.t == "input" && online.Role == OnlineRole.Host)
+        if (msg.t == "finish")
         {
-            if (state == State.Playing && players[1] != null)
-                players[1].SetRemoteInput(msg.h, msg.j != 0);
+            // 对手只上报最终通关用时；不接收位置、死亡、金币或关卡推进。
+            if (msg.time >= 0f) onlinePeerFinishTime = msg.time;
             return;
         }
-        if (msg.t == "snap" && online.Role == OnlineRole.Guest)
-        {
-            ApplyOnlineSnapshot(msg);
-            return;
-        }
-        if (msg.t == "leave")
-        {
-            OnlinePeerLost();
-        }
-    }
-
-    void ApplyOnlineSnapshot(NetMsg msg)
-    {
-        if (msg.lvl != LevelIndex)
-        {
-            // 房主已经把比赛推进到下一关。重新生成同一张地图并恢复联机角色配置。
-            mode = GameMode.TwoPlayer;
-            LoadLevel(msg.lvl);
-        }
-        if (players[0] != null)
-            players[0].ApplyNetState(msg.x0, msg.y0, msg.vx0, msg.vy0, msg.d0 == 1, msg.f0 == 1);
-        if (players[1] != null)
-        {
-            if (players[1].OnlineGuestPrediction)
-                players[1].ApplyOnlinePredictionSnapshot(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
-            else
-                players[1].ApplyNetState(msg.x1, msg.y1, msg.vx1, msg.vy1, msg.d1 == 1, msg.f1 == 1);
-        }
-        coins[0] = Mathf.Max(0, msg.c0);
-        // 客人端本地预测角色已经即时计数；房主快照只兜底，不允许把本机已吃的金币数回退。
-        coins[1] = Mathf.Max(coins[1], Mathf.Max(0, msg.c1));
-        roundWins[0] = Mathf.Max(0, msg.w0);
-        roundWins[1] = Mathf.Max(0, msg.w1);
-        roundWinner = msg.winner;
-        if (msg.st == 1)
-        {
-            if (state != State.RoundWon) state = State.RoundWon;
-        }
-        else if (msg.st == 2)
-        {
-            if (state != State.Complete)
-            {
-                state = State.Complete;
-                completeCooldown = 0.5f;
-            }
-        }
+        if (msg.t == "hb") return;
+        if (msg.t == "leave") OnlinePeerLost();
     }
 
     void OnlinePeerLost()
@@ -1164,66 +1152,17 @@ public class GameManager : MonoBehaviour
         EnterMenu();
     }
 
-    void SendOnlineSnapshot()
-    {
-        NetMsg m = new NetMsg();
-        m.lvl = LevelIndex;
-        m.st = state == State.RoundWon ? 1 : (state == State.Complete ? 2 : 0);
-        m.winner = roundWinner;
-        m.w0 = roundWins[0]; m.w1 = roundWins[1];
-        m.c0 = coins[0]; m.c1 = coins[1];
-        if (players[0] != null)
-        {
-            m.x0 = players[0].transform.position.x; m.y0 = players[0].transform.position.y;
-            m.vx0 = players[0].HorizontalVelocity; m.vy0 = players[0].VerticalVelocity;
-            m.d0 = players[0].Dead ? 1 : 0; m.f0 = players[0].Frozen ? 1 : 0;
-        }
-        if (players[1] != null)
-        {
-            m.x1 = players[1].transform.position.x; m.y1 = players[1].transform.position.y;
-            m.vx1 = players[1].HorizontalVelocity; m.vy1 = players[1].VerticalVelocity;
-            m.d1 = players[1].Dead ? 1 : 0; m.f1 = players[1].Frozen ? 1 : 0;
-        }
-        online.SendSnapshot(m);
-    }
-
     void LateUpdate()
     {
-        if (online == null || !online.IsActive) return;
+        if (online == null || !online.IsActive || !onlineStarted) return;
         float now = Time.unscaledTime;
-        if (online.Role == OnlineRole.Host && onlineStarted)
+        // 联机只保留心跳与最终通关消息；每 0.8 秒一次心跳用于检测掉线。
+        if (now - onlineHeartbeatTimer >= 0.8f)
         {
-            if (now - onlineSnapshotTimer >= 0.033f)
-            {
-                onlineSnapshotTimer = now;
-                SendOnlineSnapshot();
-            }
-            if (online.Started && now - online.LastPeerTime > 12f) OnlinePeerLost();
+            onlineHeartbeatTimer = now;
+            online.SendHeartbeat();
         }
-        else if (online.Role == OnlineRole.Guest && onlineStarted)
-        {
-            TouchControls.Refresh();
-            if (now - onlineInputTimer >= 0.02f)
-            {
-                onlineInputTimer = now;
-                float h = 0f;
-                bool jump = false;
-                if (state == State.Playing && players[1] != null && !players[1].Dead)
-                {
-                    if (Input.GetKey(KeyBindings.Get(3))) h -= 1f;
-                    if (Input.GetKey(KeyBindings.Get(4))) h += 1f;
-                    if (TouchControls.Enabled)
-                    {
-                        h += TouchControls.Horizontal;
-                        if (TouchControls.JumpPressed) jump = true;
-                    }
-                    jump = jump || Input.GetKeyDown(KeyBindings.Get(5));
-                }
-                h = Mathf.Clamp(h, -1f, 1f);
-                online.SendInput(h, jump);
-            }
-            if (now - online.LastPeerTime > 12f) OnlinePeerLost();
-        }
+        if (online.Started && now - online.LastPeerTime > 12f) OnlinePeerLost();
     }
 
     // ------------------------------------------------------------------ UI drawing helpers
@@ -1302,29 +1241,37 @@ public class GameManager : MonoBehaviour
             DrawOverlay("ui_overlay_fail");
         else if (state == State.RoundWon)
         {
-            DrawOverlay(mode == GameMode.TwoPlayer ? (roundWinner == 0 ? "ui_overlay_p1_win" : "ui_overlay_p2_win") : "ui_overlay_clear");
+            DrawOverlay(OnlinePlayActive ? "ui_overlay_clear" :
+                (mode == GameMode.TwoPlayer ? (roundWinner == 0 ? "ui_overlay_p1_win" : "ui_overlay_p2_win") : "ui_overlay_clear"));
             if (mode == GameMode.Custom && LevelIndex + 1 < customMaps.Count && LevelIndex + 1 < customMapNames.Count)
                 DrawDynamicText("下一张 · " + customMapNames[LevelIndex + 1], 0f, Screen.height * 0.60f, 24,
                     new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, Screen.width);
         }
         else if (state == State.Complete)
         {
-            if (mode == GameMode.TwoPlayer)
+            if (OnlinePlayActive)
             {
-                string nm = roundWins[0] > roundWins[1] ? "ui_overlay_champion_p1" :
-                            roundWins[1] > roundWins[0] ? "ui_overlay_champion_p2" : "ui_overlay_draw";
-                DrawOverlay(nm);
+                DrawOnlineRaceComplete();
             }
-            else if (mode == GameMode.Adventure) DrawOverlay("ui_overlay_adventure_clear");
-            else if (mode == GameMode.Custom)
+            else
             {
-                DrawOverlay("ui_overlay_custom_clear");
-                if (!string.IsNullOrEmpty(customSetName) && customMaps.Count > 1)
-                    DrawDynamicText(customSetName + " · 共 " + customMaps.Count + " 张地图", 0f, Screen.height * 0.56f, 24,
-                        new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, Screen.width);
+                if (mode == GameMode.TwoPlayer)
+                {
+                    string nm = roundWins[0] > roundWins[1] ? "ui_overlay_champion_p1" :
+                                roundWins[1] > roundWins[0] ? "ui_overlay_champion_p2" : "ui_overlay_draw";
+                    DrawOverlay(nm);
+                }
+                else if (mode == GameMode.Adventure) DrawOverlay("ui_overlay_adventure_clear");
+                else if (mode == GameMode.Custom)
+                {
+                    DrawOverlay("ui_overlay_custom_clear");
+                    if (!string.IsNullOrEmpty(customSetName) && customMaps.Count > 1)
+                        DrawDynamicText(customSetName + " · 共 " + customMaps.Count + " 张地图", 0f, Screen.height * 0.56f, 24,
+                            new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, Screen.width);
+                }
+                else DrawOverlay("ui_overlay_complete");
+                DrawCentered("ui_overlay_return_tip", Screen.width * 0.5f, Screen.height * 0.64f, 2f);
             }
-            else DrawOverlay("ui_overlay_complete");
-            DrawCentered("ui_overlay_return_tip", Screen.width * 0.5f, Screen.height * 0.64f, 2f);
         }
         if (state == State.Playing) TouchControls.DrawOnGUI();
     }
@@ -1359,12 +1306,53 @@ public class GameManager : MonoBehaviour
     {
         bool guest = online != null && online.Role == OnlineRole.Guest;
         int local = guest ? 1 : 0;
+        float elapsed = onlineLocalFinished ? onlineLocalFinishTime : Mathf.Max(0f, Time.time - onlineRaceStartTime);
+        DrawDynamicText("用时 " + elapsed.ToString("0.00") + " 秒", 0f, 54f, 24,
+            new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperRight, Screen.width - 16f);
         DrawTex("ui_hud_level_" + LevelIndex, 16f, 14f, 2f);
         string coinsName = (guest ? "ui_hud_p2_coins_" : "ui_hud_p1_coins_") +
                            LevelIndex + "_" + Mathf.Min(coins[local], TotalCoins);
         DrawTex(coinsName, 16f, 48f, 2f);
         if (TouchControls.Enabled) DrawTex("ui_hud_controls_touch", 16f, 82f, 2f);
         else DrawControlsHint(16f, 82f, local);
+    }
+
+    // 联机结束：只比较双方各自上报的最终通关用时。
+    void DrawOnlineRaceComplete()
+    {
+        float W = Screen.width, H = Screen.height;
+        bool both = onlinePeerFinishTime >= 0f;
+        string title;
+        Color titleColor;
+        if (!both)
+        {
+            title = "已通关！";
+            titleColor = new Color(1f, 0.95f, 0.75f, 1f);
+        }
+        else
+        {
+            float diff = onlineLocalFinishTime - onlinePeerFinishTime;
+            if (diff < -0.005f) { title = "你赢了！"; titleColor = new Color(0.49f, 1f, 0.54f, 1f); }
+            else if (diff > 0.005f) { title = "你输了"; titleColor = new Color(1f, 0.45f, 0.45f, 1f); }
+            else { title = "平局！"; titleColor = new Color(1f, 0.95f, 0.75f, 1f); }
+        }
+        DrawDynamicText(title, 0f, H * 0.28f, 40, titleColor, TextAnchor.UpperCenter, W);
+        DrawDynamicText("你的用时：" + onlineLocalFinishTime.ToString("0.00") + " 秒", 0f, H * 0.42f, 24,
+            Color.white, TextAnchor.UpperCenter, W);
+        if (both)
+        {
+            DrawDynamicText("对手用时：" + onlinePeerFinishTime.ToString("0.00") + " 秒", 0f, H * 0.48f, 24,
+                Color.white, TextAnchor.UpperCenter, W);
+            DrawDynamicText("按 Enter / 空格返回主菜单", 0f, H * 0.60f, 24,
+                new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, W);
+        }
+        else
+        {
+            DrawDynamicText("等待对手完成全部关卡…", 0f, H * 0.50f, 24,
+                new Color(1f, 0.95f, 0.75f, 1f), TextAnchor.UpperCenter, W);
+            DrawDynamicText("按 Esc 可离开比赛", 0f, H * 0.60f, 24,
+                new Color(0.82f, 0.80f, 0.72f, 1f), TextAnchor.UpperCenter, W);
+        }
     }
 
     void DrawTwoPlayerHud()
