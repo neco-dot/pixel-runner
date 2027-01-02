@@ -181,12 +181,14 @@
         <div id="verifyStatus" class="hintline" style="margin-top:0">通关验证：未验证</div>
         <div class="buttons full">
           <button id="btnVerifyPlay" type="button" class="primary">▶ 通关验证（试玩整个地图集）</button>
-          <button id="btnPublishCloud" type="button" disabled>☁ 发布到云端</button>
+          <button id="btnPublishCloud" type="button" disabled>☁ 上传到云端（无需 GitHub）</button>
+          <button id="btnPublishGitHub" type="button" disabled>GitHub 发布（进入永久地图库）</button>
         </div>
-        <div class="hintline">发布前必须先完整通关当前地图集的全部地图。通关后游戏会自动把验证结果回传；只要地图内容被修改，就需要重新验证。</div>
+        <div id="cloudResult" class="hintline" style="display:none"></div>
+        <div class="hintline">发布前必须先完整通关当前地图集的全部地图。通关后游戏会自动把验证结果回传；只要地图内容被修改，就需要重新验证。无需 GitHub 的上传会把地图集存到 dpaste 公共粘贴服务，生成可直接试玩的云端链接（最长保存 365 天，不会自动出现在云端地图库列表）；GitHub 发布用于永久收录到云端地图库。</div>
         <div class="buttons full">
           <a class="nav" href="maps.html" target="_blank" rel="noopener">☁ 打开云端地图库</a>
-          <a class="nav" id="linkSubmitIssue" href="https://github.com/neco-dot/pixel-runner/issues/new?template=map-submission.md" target="_blank" rel="noopener">GitHub 发布页</a>
+          <a class="nav" id="linkSubmitIssue" href="https://github.com/neco-dot/pixel-runner/issues/new?template=map-submission.md" target="_blank" rel="noopener">GitHub 发布页（备用）</a>
         </div>
       </section>
 
@@ -227,7 +229,7 @@
   <footer>地图字符：# = ^ o F . T L E C B　·　地图集支持多张命名地图、顺序游玩、导出 .json 与分享链接</footer>
 </div>
 
-<script>
+  <script>
 (function () {
   'use strict';
 
@@ -279,6 +281,8 @@
   const mapCountEl = document.getElementById('mapCount');
   const verifyStatusEl = document.getElementById('verifyStatus');
   const btnPublishCloud = document.getElementById('btnPublishCloud');
+  const btnPublishGitHub = document.getElementById('btnPublishGitHub');
+  const cloudResultEl = document.getElementById('cloudResult');
 
   function newId(prefix) {
     return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -367,6 +371,7 @@
       if (maps.length) {
         const loadedSet = { id: s.id || newId('s'), name: String(s.name || '未命名地图集'), maps: maps };
         if (s.verify && typeof s.verify === 'object') loadedSet.verify = s.verify;
+        if (s.cloud && typeof s.cloud === 'object') loadedSet.cloud = s.cloud;
         sets.push(loadedSet);
       }
     }
@@ -460,6 +465,8 @@
       verifyStatusEl.style.color = st.ok ? 'var(--green)' : '#c9c0a7';
     }
     if (btnPublishCloud) btnPublishCloud.disabled = !st.ok;
+    if (btnPublishGitHub) btnPublishGitHub.disabled = !st.ok;
+    renderCloudLink();
     return st;
   }
 
@@ -512,6 +519,106 @@
       copyText(json, '地图集较大，JSON 已复制。请在 GitHub 发布页把 JSON 粘贴到两条标记之间再提交。');
       const w = window.open(base, '_blank', 'noopener');
       setStatus('✓ 地图集较大，JSON 已复制。若 GitHub 发布页没有自动打开，请点侧栏「GitHub 发布页」，把 JSON 粘贴到两条标记之间再提交。', 'ok');
+    }
+  }
+
+  function cloudPlayUrl(rawUrl) {
+    const url = new URL('cloud.html', window.location.href);
+    url.searchParams.set('url', rawUrl);
+    return url.toString();
+  }
+
+  function cloudEditUrl(rawUrl) {
+    const url = new URL('editor.html', window.location.href);
+    url.searchParams.set('cloud', rawUrl);
+    return url.toString();
+  }
+
+  function renderCloudLink() {
+    if (!cloudResultEl) return;
+    const cloud = currentSet && currentSet.cloud;
+    if (!cloud || !cloud.rawUrl) { cloudResultEl.style.display = 'none'; return; }
+    cloudResultEl.style.display = 'block';
+    cloudResultEl.innerHTML = '';
+    const label = document.createElement('span');
+    label.textContent = '云端链接（最长保存 365 天）：';
+    const play = document.createElement('a');
+    play.href = cloudPlayUrl(cloud.rawUrl);
+    play.target = '_blank';
+    play.rel = 'noopener';
+    play.textContent = '▶ 试玩';
+    play.style.color = 'var(--gold)';
+    const edit = document.createElement('a');
+    edit.href = cloudEditUrl(cloud.rawUrl);
+    edit.target = '_blank';
+    edit.rel = 'noopener';
+    edit.textContent = '✎ 编辑器打开';
+    edit.style.color = 'var(--gold)';
+    edit.style.marginLeft = '8px';
+    const raw = document.createElement('a');
+    raw.href = cloud.pageUrl || cloud.rawUrl;
+    raw.target = '_blank';
+    raw.rel = 'noopener';
+    raw.textContent = '原始链接';
+    raw.style.color = 'var(--gold)';
+    raw.style.marginLeft = '8px';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'map-mini';
+    copyBtn.textContent = '复制试玩链接';
+    copyBtn.style.marginLeft = '6px';
+    copyBtn.addEventListener('click', () => copyText(cloudPlayUrl(cloud.rawUrl), '云端试玩链接已复制（最长保存 365 天）。'));
+    cloudResultEl.appendChild(label);
+    cloudResultEl.appendChild(play);
+    cloudResultEl.appendChild(edit);
+    cloudResultEl.appendChild(raw);
+    cloudResultEl.appendChild(document.createTextNode(' '));
+    cloudResultEl.appendChild(copyBtn);
+  }
+
+  // 无需 GitHub 账号：把已验证地图集上传到 dpaste，生成可直接试玩的云端链接（最长保存 365 天）。
+  async function publishCloudDirect() {
+    const err = validateSet();
+    if (err) { setStatus('⚠ 无法发布：' + err, 'err'); return; }
+    const st = updateVerifyStatus();
+    if (!st.ok) {
+      setStatus('⚠ 发布前必须先完整通关当前地图集，并等待验证结果回传。请点击「通关验证」先试玩整张地图集。', 'err');
+      return;
+    }
+    const payload = cloudPublishPayload();
+    if (payload.maps.length > 20) {
+      setStatus('⚠ 云端发布最多支持 20 张地图；当前 ' + payload.maps.length + ' 张。', 'err');
+      return;
+    }
+    const totalChars = payload.maps.reduce((n, m) => n + m.map.length, 0);
+    if (totalChars > 60000) {
+      setStatus('⚠ 地图集总内容过大（云端发布上限约 60000 字符）。', 'err');
+      return;
+    }
+    payload.uploadedAt = new Date().toISOString();
+    payload.source = 'dpaste';
+    setStatus('正在上传地图集到云端（无需 GitHub，请稍候）…', '');
+    try {
+      const form = new URLSearchParams();
+      form.set('content', JSON.stringify(payload));
+      form.set('title', payload.name);
+      form.set('expiry_days', '365');
+      const res = await fetch('https://dpaste.com/api/v2/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: form.toString()
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const pageUrl = (await res.text()).trim();
+      if (!/^https:\/\/dpaste\.com\/[A-Za-z0-9]+$/.test(pageUrl)) throw new Error('云端返回格式异常');
+      const rawUrl = pageUrl + '.txt';
+      currentSet.cloud = { provider: 'dpaste', pageUrl: pageUrl, rawUrl: rawUrl, time: Date.now(), name: payload.name, expiresDays: 365 };
+      saveStore();
+      renderCloudLink();
+      setStatus('✓ 已上传到云端（无需 GitHub，最长保存 365 天）。下方「试玩」可直接打开；要进入永久云端地图库请使用 GitHub 发布。', 'ok');
+      copyText(cloudPlayUrl(rawUrl), '云端试玩链接已复制（最长保存 365 天）。');
+    } catch (e) {
+      setStatus('⚠ 云端上传失败：' + (e && e.message ? e.message : e) + '。可重试，或使用「GitHub 发布」。', 'err');
     }
   }
 
@@ -1357,7 +1464,8 @@
     setStatus('✓ 已删除地图集。', 'ok');
   });
   document.getElementById('btnVerifyPlay').addEventListener('click', startVerifyPlay);
-  btnPublishCloud.addEventListener('click', publishCloud);
+  btnPublishCloud.addEventListener('click', publishCloudDirect);
+  btnPublishGitHub.addEventListener('click', publishCloud);
   window.addEventListener('message', ev => {
     if (ev.origin !== window.location.origin) return;
     if (ev.data && ev.data.type === 'pixel-runner-map-cleared') updateVerifyStatus();
@@ -1388,6 +1496,21 @@
   let booted = false;
   try {
     const params = new URLSearchParams(window.location.search);
+    const cloudUrl = params.get('cloud');
+    if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
+      fetch(cloudUrl, { cache: 'no-store' }).then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(payload => {
+        const set = makeSetFromPayload(payload, '云端地图集');
+        if (!set) throw new Error('地图集内容无效');
+        flushSave();
+        sets.push(set);
+        saveStore();
+        openSet(set);
+        setStatus('✓ 已从云端载入地图集「' + set.name + '」（' + set.maps.length + ' 张地图）。', 'ok');
+      }).catch(e => setStatus('⚠ 云端地图载入失败：' + e.message, 'err'));
+    }
     const encodedSet = params.get('maps');
     if (encodedSet) {
       try {

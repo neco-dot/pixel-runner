@@ -630,7 +630,7 @@ public class GameManager : MonoBehaviour
         {
             HandleOnlineLobbyInput();
             if (state == State.OnlineLobby && online != null && online.Role == OnlineRole.Host &&
-                online.BrokerReady && online.PeerReady && !onlineStarted)
+                (online.BrokerReady || online.P2PReady) && online.PeerReady && !onlineStarted)
                 StartOnlineHost();
             return;
         }
@@ -1943,7 +1943,7 @@ public class GameManager : MonoBehaviour
 
             string st;
             if (online.Failed || online.ConnectionLost) st = "ui_online_failed";
-            else if (!online.BrokerReady) st = "ui_online_connecting";
+            else if (!online.BrokerReady && !online.P2PReady) st = "ui_online_connecting";
             else if (online.Role == OnlineRole.Host) st = online.PeerReady ? "ui_online_ready" : "ui_online_wait";
             else st = "ui_online_wait_host";
             DrawCentered(st, cx, y, smallScale);

@@ -24,32 +24,36 @@
       text-shadow: 3px 3px 0 #222034, -2px -2px 0 #222034, 2px -2px 0 #222034; }
     .sub { color: var(--gold); font-size: 13px; letter-spacing: .12em; }
     .grow { flex: 1 1 30px; }
-    a.nav, .btn {
+    a.nav, .btn, button.map-mini, #btnCloudUrl {
       font-family: inherit; font-weight: 800; color: var(--ink); cursor: pointer;
       background: #222034; border: 3px solid var(--ink); border-radius: 3px;
       padding: 8px 13px; font-size: 14px; box-shadow: 2px 2px 0 #0b0f19;
       text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
       touch-action: manipulation;
     }
-    a.nav:hover, .btn:hover { border-color: var(--gold); color: var(--gold); }
+    a.nav:hover, .btn:hover, button.map-mini:hover, #btnCloudUrl:hover { border-color: var(--gold); color: var(--gold); }
     .card { background: var(--panel); border: 3px solid var(--line); border-radius: 4px;
       box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 14px; }
     .intro { margin-bottom: 14px; line-height: 1.8; color: #c9c0a7; font-size: 14px; }
     .intro b { color: var(--ink); }
-    .intro code { color: var(--gold); font-family: Consolas, monospace; background: #0c1320; padding: 1px 4px; border-radius: 2px; }
+    .cloud-open { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+    .cloud-open input {
+      flex: 1 1 320px; min-width: 0; font-family: Consolas, monospace; font-size: 13px; color: var(--ink);
+      background: #0d1422; border: 2px solid #6f5a4a; border-radius: 2px; padding: 8px 10px;
+    }
+    .cloud-open .hint { flex: 1 1 100%; font-size: 12px; color: #c9c0a7; line-height: 1.7; }
     #list { display: grid; gap: 14px; }
     .map-card { background: var(--panel); border: 3px solid var(--line); border-radius: 4px; padding: 14px;
       box-shadow: 0 8px 28px rgba(0,0,0,.35); }
     .map-card h2 { margin: 0 0 6px; font-size: 20px; color: var(--green); word-break: break-word; }
     .meta { color: #c9c0a7; font-size: 12px; line-height: 1.8; margin-bottom: 8px; }
-    .meta b { color: var(--gold); }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
     .chip { background: #10192a; border: 2px solid #3b3040; border-radius: 2px; padding: 4px 8px; font-size: 12px; color: var(--ink); }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .actions .btn.primary { background: #1c5136; border-color: var(--green); color: #eafff2; }
     .empty { text-align: center; padding: 28px 14px; color: #c9c0a7; line-height: 1.9; }
     .error { color: var(--red); }
-    footer { margin-top: 18px; text-align: center; font-size: 12px; color: #817b6b; }
+    footer { margin-top: 18px; text-align: center; font-size: 12px; color: #817b6b; line-height: 1.8; }
   </style>
 </head>
 <body>
@@ -66,12 +70,18 @@
   </header>
 
   <div class="intro card">
-    这里的每张地图集都先由作者在编辑器里<b>完整通关验证</b>，再通过 GitHub 发布页提交，由云端自动校验并加入本页。<br>
-    想发布自己的地图？打开 <a href="editor.html" style="color:var(--gold)">地图编辑器</a>，绘制并命名地图集 → 点「通关验证」完整通关 →「发布到云端」提交。
+    这里的每张地图集都先由作者在编辑器里<b>完整通关验证</b>，再发布到云端。<br>
+    想发布自己的地图？打开 <a href="editor.html" style="color:var(--gold)">地图编辑器</a>，绘制并命名地图集 → 点「通关验证」完整通关 →「上传到云端」（无需 GitHub，生成云端链接）或「GitHub 发布」（进入本页永久地图库）。
+  </div>
+
+  <div class="cloud-open card">
+    <input id="cloudUrlInput" type="text" placeholder="粘贴云端地图链接（例如 https://dpaste.com/xxxxx.txt）">
+    <button id="btnCloudUrl" type="button">▶ 打开云端地图</button>
+    <div class="hint">通过编辑器直接上传（无需 GitHub）生成的地图链接最长保存 365 天，不在下方永久列表中；把链接粘贴到这里即可试玩。</div>
   </div>
 
   <div id="list"><div class="card empty">正在加载云端地图集…</div></div>
-  <footer>地图内容由玩家发布；如发现异常可到 GitHub 仓库提交 issue。</footer>
+  <footer>下方永久列表来自 GitHub 发布；直接上传（无需 GitHub）使用的是 dpaste 公共粘贴服务，链接最长保存 365 天。<br>地图内容由玩家发布；如发现异常可到 GitHub 仓库提交 issue。</footer>
 </div>
 <script>
 (function () {
@@ -114,20 +124,14 @@
   function showEmpty(message) {
     listEl.innerHTML = '';
     const card = el('div', 'card empty');
-    const p = el('div', '', message || '云端还没有地图集。');
-    card.appendChild(p);
-    const hint = el('div', '', '打开地图编辑器，通关验证后发布第一张吧！');
+    card.appendChild(el('div', '', message || '云端还没有地图集。'));
+    const hint = el('div', '', '打开地图编辑器，通关验证后通过 GitHub 发布永久地图集吧！');
     hint.style.marginTop = '8px';
     card.appendChild(hint);
     listEl.appendChild(card);
   }
 
-  async function buildCard(entry) {
-    if (!entry || typeof entry.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(entry.id)) return null;
-    const file = typeof entry.file === 'string' && /^maps\/[a-zA-Z0-9_.-]+\.json$/.test(entry.file) ? entry.file : ('maps/' + entry.id + '.json');
-    const res = await fetch(file, { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const payload = await res.json();
+  function buildCard(entry, payload) {
     if (!payload || !Array.isArray(payload.maps) || !payload.maps.length) throw new Error('地图集内容为空');
     const maps = [];
     for (const m of payload.maps) {
@@ -139,13 +143,7 @@
     const card = el('div', 'map-card');
     card.id = entry.id;
     card.appendChild(el('h2', '', clean.name));
-    const meta = el('div', 'meta');
-    meta.innerHTML = '';
-    meta.appendChild(document.createTextNode(String(maps.length) + ' 张地图 · 作者 '));
-    const author = el('b', '', '@' + String(entry.author || payload.author || 'unknown'));
-    meta.appendChild(author);
-    meta.appendChild(document.createTextNode(' · 更新 ' + String(entry.updatedAt || payload.publishedAt || '').replace('T', ' ').replace('Z', ' UTC')));
-    card.appendChild(meta);
+    card.appendChild(el('div', 'meta', String(maps.length) + ' 张地图 · 作者 @' + String(entry.author || 'unknown') + ' · 更新 ' + String(entry.updatedAt || '').replace('T', ' ').replace('Z', ' UTC')));
     const chips = el('div', 'chips');
     maps.forEach((m, i) => chips.appendChild(el('span', 'chip', (i + 1) + '. ' + m.name)));
     card.appendChild(chips);
@@ -177,22 +175,34 @@
     let shown = 0;
     for (const entry of entries) {
       try {
-        const card = await buildCard(entry);
-        if (!card) continue;
-        listEl.appendChild(card);
+        if (!entry || typeof entry.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(entry.id)) continue;
+        const file = typeof entry.file === 'string' && /^maps\/[a-zA-Z0-9_.-]+\.json$/.test(entry.file) ? entry.file : ('maps/' + entry.id + '.json');
+        const r = await fetch(file, { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        listEl.appendChild(buildCard(entry, await r.json()));
         shown++;
       } catch (e) {
-        const bad = el('div', 'card error', '一张云端地图集加载失败：' + String(entry && entry.name || '') + '（' + e.message + '）');
-        listEl.appendChild(bad);
+        listEl.appendChild(el('div', 'card error', '一张云端地图集加载失败：' + String(entry && entry.name || '') + '（' + e.message + '）'));
       }
     }
-    if (!shown) showEmpty('云端暂时没有可用的地图集。');
+    if (!shown && !listEl.querySelector('.error')) showEmpty('云端暂时没有可用的地图集。');
     const target = decodeURIComponent((location.hash || '').replace(/^#/, ''));
     if (target) {
       const card = document.getElementById(target);
       if (card) card.scrollIntoView();
     }
   }
+
+  const input = document.getElementById('cloudUrlInput');
+  const openBtn = document.getElementById('btnCloudUrl');
+  function openCloudUrl() {
+    let u = (input.value || '').trim();
+    if (!u) return;
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    window.location.href = 'cloud.html?url=' + encodeURIComponent(u);
+  }
+  openBtn.addEventListener('click', openCloudUrl);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') openCloudUrl(); });
 
   load();
 })();

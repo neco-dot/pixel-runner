@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>打开云端地图 · Pixel Runner</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 0%, #1b2740 0%, #0e1320 58%, #090d16 100%); color: #f6e8c4;
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; padding: 18px; }
+    .box { max-width: 640px; width: 100%; background: #141d30; border: 3px solid #3a2b35; border-radius: 4px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 18px; text-align: center; line-height: 1.8; }
+    h1 { color: #7cffb2; font-size: 24px; margin: 0 0 10px; }
+    .hint { color: #c9c0a7; font-size: 13px; }
+    a { color: #ffdf7a; font-weight: 700; }
+  </style>
+</head>
+<body>
+<div class="box">
+  <h1 id="title">正在打开云端地图…</h1>
+  <div id="msg" class="hint">正在读取地图集内容。</div>
+  <div id="links" style="margin-top:12px"></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const ROWS = 11, MIN_W = 20, MAX_W = 240;
+  const TILES = { '.': 1, '#': 1, '=': 1, 'o': 1, '^': 1, 'L': 1, 'T': 1, 'E': 1, 'C': 1, 'F': 1, 'B': 1 };
+  const titleEl = document.getElementById('title');
+  const msgEl = document.getElementById('msg');
+  const linksEl = document.getElementById('links');
+
+  function encodeMap(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function validMap(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (lines.length !== ROWS) return false;
+    let w = 0; for (const s of lines) w = Math.max(w, s.length);
+    if (w < MIN_W || w > MAX_W) return false;
+    let ground = false, goal = false;
+    for (const line of lines) {
+      if (line.length !== w) return false;
+      for (const ch of line) {
+        if (!(ch in TILES)) return false;
+        if (ch === '#') ground = true;
+        if (ch === 'F') goal = true;
+      }
+    }
+    return ground && goal;
+  }
+
+  function fail(text) {
+    titleEl.textContent = '无法打开云端地图';
+    msgEl.textContent = text;
+    const link = document.createElement('a');
+    link.href = 'editor.html';
+    link.textContent = '打开地图编辑器';
+    linksEl.appendChild(link);
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const url = params.get('url') || '';
+  if (!/^https?:\/\//i.test(url)) { fail('缺少有效的云端地图链接（?url=...）。'); return; }
+  msgEl.textContent = '正在从 ' + url + ' 读取地图集…';
+  fetch(url, { cache: 'no-store' }).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(payload => {
+    if (!payload || !Array.isArray(payload.maps) || !payload.maps.length) throw new Error('地图集内容为空');
+    const maps = [];
+    for (const m of payload.maps) {
+      if (!m || typeof m.map !== 'string' || !validMap(m.map)) throw new Error('包含无效地图');
+      maps.push({ name: String(m.name || ('地图 ' + (maps.length + 1))).slice(0, 40), map: m.map.trim() });
+    }
+    const clean = { v: 1, name: String(payload.name || '云端地图集').slice(0, 40), maps: maps };
+    const link = './?maps=' + encodeMap(JSON.stringify(clean));
+    titleEl.textContent = '已载入，正在进入游戏…';
+    msgEl.textContent = '地图集「' + clean.name + '」，共 ' + maps.length + ' 张地图。';
+    window.location.replace(link);
+  }).catch(e => fail('读取失败：' + e.message + '。请检查链接是否有效或已过期。'));
+})();
+</script>
+</body>
+</html>

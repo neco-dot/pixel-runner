@@ -38,6 +38,7 @@ public class OnlineSession : MonoBehaviour
     public string ClientId { get; private set; }
     public string PeerId { get; private set; }
     public bool BrokerReady { get; private set; }
+    public bool P2PReady { get; private set; }
     public bool PeerReady { get; private set; }
     public bool Started { get; set; }
     public bool ConnectionLost { get; private set; }
@@ -52,6 +53,7 @@ public class OnlineSession : MonoBehaviour
     bool mqttSubscribed;
     bool connectFailed;
     bool leaving;
+    bool p2pHelloSent;
     float connectStartTime;
     float lastPingTime;
     float lastHelloTime;
@@ -108,6 +110,7 @@ public class OnlineSession : MonoBehaviour
         lastPingTime = Time.unscaledTime;
         lastHelloTime = 0f;
         StatusKey = "ui_online_connecting";
+        P2PTransport.Init(RoomCode, role == OnlineRole.Host ? "host" : "guest");
         if (!NetTransport.Supported)
         {
             Failed = true;
@@ -124,6 +127,7 @@ public class OnlineSession : MonoBehaviour
             SendPublish(JsonUtility.ToJson(MakeMessage("leave")));
         leaving = true;
         NetTransport.Disconnect();
+        P2PTransport.Close();
         ResetSession();
     }
 
@@ -133,6 +137,8 @@ public class OnlineSession : MonoBehaviour
         RoomCode = "";
         PeerId = "";
         BrokerReady = false;
+        P2PReady = false;
+        p2pHelloSent = false;
         PeerReady = false;
         Started = false;
         ConnectionLost = false;
@@ -151,6 +157,12 @@ public class OnlineSession : MonoBehaviour
     void OnDisconnectedWhileActive()
     {
         if (leaving || Role == OnlineRole.Offline) return;
+        if (P2PReady)
+        {
+            // MQTT 中继断开但点对点仍在工作：保留对局，继续通过 WebRTC 通信。
+            BrokerReady = false;
+            return;
+        }
         BrokerReady = false;
         PeerReady = false;
         ConnectionLost = true;
@@ -161,7 +173,7 @@ public class OnlineSession : MonoBehaviour
     void UpdateStatusKey()
     {
         if (Failed) { StatusKey = "ui_online_failed"; return; }
-        if (!BrokerReady) { StatusKey = "ui_online_connecting"; return; }
+        if (!BrokerReady && !P2PReady) { StatusKey = "ui_online_connecting"; return; }
         if (Role == OnlineRole.Host) StatusKey = PeerReady ? "ui_online_ready" : "ui_online_wait";
         else StatusKey = "ui_online_wait_host";
     }
@@ -185,6 +197,20 @@ public class OnlineSession : MonoBehaviour
     {
         if (Role == OnlineRole.Offline) return;
         NetTransport.Pump();
+        bool p2pOpen = P2PTransport.IsOpen;
+        if (p2pOpen != P2PReady)
+        {
+            P2PReady = p2pOpen;
+            if (p2pOpen) { Failed = false; connectFailed = false; }
+            else p2pHelloSent = false;
+            UpdateStatusKey();
+        }
+        if (P2PReady && !p2pHelloSent)
+        {
+            p2pHelloSent = true;
+            SendHello();
+        }
+        P2PTransport.Pump(OnPayload);
 
         NetEvent ev;
         while (NetTransport.TryDequeue(out ev))
@@ -212,7 +238,7 @@ public class OnlineSession : MonoBehaviour
         if (leaving || Role == OnlineRole.Offline) return;
         float now = Time.unscaledTime;
 
-        if (!BrokerReady && !Failed && !connectFailed && now - connectStartTime > 9f)
+        if (!BrokerReady && !P2PReady && !Failed && !connectFailed && now - connectStartTime > 9f)
         {
             connectFailed = true;
             Failed = true;
@@ -220,7 +246,7 @@ public class OnlineSession : MonoBehaviour
             NetTransport.Disconnect();
         }
 
-        if (BrokerReady)
+        if (BrokerReady || P2PReady)
         {
             if (!PeerReady && now - lastHelloTime > 1f) SendHello();
             if (now - lastPingTime > 20f)
@@ -289,6 +315,7 @@ public class OnlineSession : MonoBehaviour
 
     void SendPublish(string payload)
     {
+        P2PTransport.SendPayload(payload);
         if (!mqttSubscribed || string.IsNullOrEmpty(topic)) return;
         List<byte> body = new List<byte>();
         AppendUtf8(body, topic);
