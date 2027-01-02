@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "id": "issue-1",
+    "name": "云端发布测试地图集",
+    "maps": 2,
+    "author": "neco-dot",
+    "updatedAt": "2027-01-02T01:06:16Z",
+    "file": "maps/issue-1.json"
+  }
+]
