@@ -87,6 +87,7 @@ public class GameManager : MonoBehaviour
     float onlineSnapshotTimer;
     float onlineInputTimer;
     float onlineHeartbeatTimer;
+    float onlineGhostTimer;
     float onlineRaceStartTime;
     float onlineLocalFinishTime;
     float onlinePeerFinishTime = -1f;
@@ -459,7 +460,7 @@ public class GameManager : MonoBehaviour
         ApplyOnlineVisibility();
     }
 
-    // 联机时始终隐藏对手外观；对手只是占位，不再同步位置、碰撞或死亡。
+    // 联机对手是“幽灵位置”：默认隐藏，收到同关卡位置后才显示；不参与碰撞、死亡或关卡推进。
     void ApplyOnlineVisibility()
     {
         if (online == null || !online.IsActive || !onlineStarted) return;
@@ -1103,6 +1104,7 @@ public class GameManager : MonoBehaviour
         onlinePeerFinishTime = -1f;
         onlineRaceStartTime = Time.time;
         onlineHeartbeatTimer = Time.unscaledTime;
+        onlineGhostTimer = Time.unscaledTime;
     }
 
     void StartOnlineHost()
@@ -1138,6 +1140,25 @@ public class GameManager : MonoBehaviour
             if (msg.time >= 0f) onlinePeerFinishTime = msg.time;
             return;
         }
+        if (msg.t == "pos")
+        {
+            // 只用于显示对手：同关卡才显示，不同关卡隐藏；绝不会触发本地死亡/碰撞。
+            int remote = 1 - OnlineLocalIndex;
+            PlayerController ghost = players[remote];
+            if (ghost != null)
+            {
+                if (msg.lvl == LevelIndex)
+                {
+                    ghost.SetVisualVisible(true);
+                    ghost.ApplyNetState(msg.x0, msg.y0, msg.vx0, msg.vy0, msg.d0 == 1, msg.f0 == 1);
+                }
+                else
+                {
+                    ghost.SetVisualVisible(false);
+                }
+            }
+            return;
+        }
         if (msg.t == "hb") return;
         if (msg.t == "leave") OnlinePeerLost();
     }
@@ -1161,6 +1182,15 @@ public class GameManager : MonoBehaviour
         {
             onlineHeartbeatTimer = now;
             online.SendHeartbeat();
+        }
+        if (now - onlineGhostTimer >= 0.1f)
+        {
+            onlineGhostTimer = now;
+            PlayerController localPlayer = players[OnlineLocalIndex];
+            if (localPlayer != null)
+                online.SendGhost(localPlayer.transform.position.x, localPlayer.transform.position.y,
+                    localPlayer.HorizontalVelocity, localPlayer.VerticalVelocity,
+                    localPlayer.Dead, localPlayer.Frozen, LevelIndex);
         }
         if (online.Started && now - online.LastPeerTime > 12f) OnlinePeerLost();
     }

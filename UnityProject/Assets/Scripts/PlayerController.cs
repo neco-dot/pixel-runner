@@ -27,6 +27,8 @@ public class PlayerController : MonoBehaviour
     GameObject pendingHazardObject;
     bool pendingHazardKillEnemy;
     float pendingHazardForce = 12.5f;
+    Vector3 ghostTarget;
+    bool ghostHasTarget;
 
     public int PlayerIndex { get; set; }
     public bool Dead { get; private set; }
@@ -331,6 +333,7 @@ public class PlayerController : MonoBehaviour
         if (puppet)
         {
             ClearPendingHazard();
+            ghostHasTarget = false;
             jumpRequested = false;
             remoteJump = false;
             rb.velocity = Vector2.zero;
@@ -408,11 +411,13 @@ public class PlayerController : MonoBehaviour
     public void ApplyNetState(float x, float y, float vx, float vy, bool dead, bool frozen)
     {
         if (!IsPuppet) return;
-        float dx = x - transform.position.x;
-        transform.position = new Vector3(x, y, 0f);
+        ghostTarget = new Vector3(x, y, 0f);
+        if (!ghostHasTarget || (ghostTarget - transform.position).sqrMagnitude > 36f)
+            transform.position = ghostTarget;
+        ghostHasTarget = true;
         Dead = dead;
         Frozen = frozen;
-        if (Mathf.Abs(dx) > 0.01f) sr.flipX = dx < 0f;
+        if (Mathf.Abs(vx) > 0.3f) sr.flipX = vx < 0f;
         if (dead) sr.sprite = PixelArt.player_hit;
         else if (frozen) sr.sprite = PixelArt.player_idle;
         else if (Mathf.Abs(vy) > 0.6f) sr.sprite = PixelArt.player_jump;
@@ -422,6 +427,11 @@ public class PlayerController : MonoBehaviour
 
     void LateUpdate()
     {
+        if (IsPuppet && ghostHasTarget)
+        {
+            float t = 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime);
+            transform.position = Vector3.Lerp(transform.position, ghostTarget, t);
+        }
         if (lockMarker == null) return;
         if (lockMarker.enabled)
         {

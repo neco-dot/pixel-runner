@@ -17,6 +17,7 @@ OUTLINE = (34, 32, 52)
 WHITE = (255, 255, 255)
 
 FONT = ImageFont.truetype(FONT_PATH, 12)
+TITLE_FONT = ImageFont.truetype(FONT_PATH, 24)
 
 # 键位贴图名 = "ui_key_" + KeyCode.ToString()，需与 KeyBindings.cs 的 AllowedKeys 完全对应
 KEY_LABELS = {}
@@ -35,14 +36,15 @@ KEY_LABELS.update({
 })
 
 
-def render_text(text, fill, outline=OUTLINE, stroke=1, pad=4):
+def render_text(text, fill, outline=OUTLINE, stroke=1, pad=4, font=None):
     """把文字渲染成硬边像素 RGBA 贴图（带深色描边）。"""
-    bbox = FONT.getbbox(text)
+    font = font or FONT
+    bbox = font.getbbox(text)
     w = max(1, bbox[2] - bbox[0])
     h = max(1, bbox[3] - bbox[1])
     mask = Image.new('L', (w + pad * 2, h + pad * 2), 0)
     d = ImageDraw.Draw(mask)
-    d.text((pad - bbox[0], pad - bbox[1]), text, font=FONT, fill=255)
+    d.text((pad - bbox[0], pad - bbox[1]), text, font=font, fill=255)
     # 阈值化：把灰度抗锯齿变成硬像素（Fusion Pixel 在 12px 下本就是对像素网格）
     mask = mask.point(lambda v: 255 if v >= 96 else 0)
 
@@ -161,7 +163,7 @@ def main():
         save_bytes(name, img)
 
     # ---- 主菜单 / 自定义键位界面 ----
-    generated['ui_menu_title'] = render_text('像素闯关跑酷', (124, 255, 138), stroke=2)
+    generated['ui_menu_title'] = render_text('素跑', (124, 255, 138), stroke=2, font=TITLE_FONT)
     save_bytes('ui_menu_title', generated['ui_menu_title'])
     generated['ui_menu_sub'] = render_text('PIXEL RUNNER · 6 LEVELS · 2P', (255, 225, 74))
     save_bytes('ui_menu_sub', generated['ui_menu_sub'])

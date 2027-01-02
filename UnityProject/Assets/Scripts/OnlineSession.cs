@@ -316,11 +316,29 @@ public class OnlineSession : MonoBehaviour
     void SendPublish(string payload)
     {
         P2PTransport.SendPayload(payload);
+        SendMqttPayload(payload);
+    }
+
+    void SendMqttPayload(string payload)
+    {
         if (!mqttSubscribed || string.IsNullOrEmpty(topic)) return;
         List<byte> body = new List<byte>();
         AppendUtf8(body, topic);
         body.AddRange(Encoding.UTF8.GetBytes(payload ?? ""));
         SendMqtt(BuildPacket(0x30, body));
+    }
+
+    // 对手幽灵位置：仅用于显示，不参与碰撞/死亡。P2P 可用时只走 P2P，失败时回退 MQTT。
+    public void SendGhost(float x, float y, float vx, float vy, bool dead, bool frozen, int level)
+    {
+        NetMsg m = MakeMessage("pos");
+        m.lvl = level;
+        m.x0 = x; m.y0 = y;
+        m.vx0 = vx; m.vy0 = vy;
+        m.d0 = dead ? 1 : 0; m.f0 = frozen ? 1 : 0;
+        string payload = JsonUtility.ToJson(m);
+        if (P2PReady) P2PTransport.SendPayload(payload);
+        else SendMqttPayload(payload);
     }
 
     public void SendStart(int level)
@@ -491,7 +509,7 @@ public class OnlineSession : MonoBehaviour
 
         // 其余消息只接受当前对手的消息。
         if (string.IsNullOrEmpty(PeerId) || msg.from != PeerId) return;
-        if (msg.t != "input" && msg.t != "snap" && msg.t != "finish" && msg.t != "hb") return;
+        if (msg.t != "input" && msg.t != "snap" && msg.t != "finish" && msg.t != "hb" && msg.t != "pos") return;
         if (msg.t == "input" && Role != OnlineRole.Host) return;
         if (msg.t == "snap" && Role != OnlineRole.Guest) return;
         LastPeerTime = now;
